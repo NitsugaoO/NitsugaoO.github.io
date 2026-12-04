@@ -1,6 +1,6 @@
 # 博客状态
 
-updated: 2026-11-28 · code: `a9f3dba`（最后一次改动站点代码/配置的提交）
+updated: 2026-12-04 · code: `161e800`（最后一次改动站点代码/配置的提交）
 > 判据：`git log -1 -- admin tools scripts source/css source/js source/exercise source/wangan-cards _config.yml _config.butterfly.yml`
 > （不含整个 `source`：只改文章/说说/图片的内容提交不算代码变动，早期判据会误报。
 > `source/exercise` 在判据里，是因为它的 `data.js` 会随题库重新构建而变。）
@@ -21,6 +21,7 @@ updated: 2026-11-28 · code: `a9f3dba`（最后一次改动站点代码/配置�
 - 页面结构：首页三栏（`source/js/home.js` 接管，数据来自 `/feed.json`）、文章库（`/library.json`）、
   **歌曲页 `/songs/`**、说说、关于、友链、标签、分类、**站内视频（`source/videos/`）**、
   **两个独立静态页 `/exercise/` `/wangan-cards/`**（不进 Hexo 渲染，`_config.yml` 的 `skip_render` 原样复制）
+  （顶栏菜单精简为 首页 / 文章库 / 歌曲 / 友链；`/shuoshuo/` 与 `/about/` 保留路由但不再挂在顶栏）
 - 字体：全站 **JetBrains Maple Mono**（子集化分片自托管：`tools/build-fonts.py` →
   `source/fonts/JetBrainsMapleMono/` + `source/css/fonts.css`），首屏只下 latin + han-site ≈ 362 KB
 - 正文：**16px**（`custom.css` 十三节，只放大 `#article-container`；代码块钉回 14px）。
@@ -36,6 +37,14 @@ updated: 2026-11-28 · code: `a9f3dba`（最后一次改动站点代码/配置�
   顶栏区分 未保存 / 已保存未发布 / 已同步，可发布）。单张图片上限 **17 MB** ——
   `server.js` 的 `MAX_BODY_CHARS`（24 MB 字符 ≈ 17 MB 文件）与 `content.js` 的 `MAX_IMAGE_BYTES`
   **必须一起改**，只改一边不生效
+- 最近完成（12-04，`161e800`）：
+  - **歌词与顶栏**：侧栏歌词卡改为首屏随机 + 播完自动随机切歌（`shuffle !== false` 池）、视窗 4 行
+    且感想不再折叠；顶栏 `#nav` 左侧新增紧凑双语歌词 `#nav-lyrics`（暂停 → 换一首 → 米色歌名 → 双语歌词，
+    与侧栏共享时钟，≤1050px 隐藏）；去掉切歌按钮 hover 旋转动画
+  - **目录 / 首页体验**：`scripts/toc-zero.js` 让目录一级序号从 `0` 开始；顶栏去掉「说说」「关于」，
+    首页说说卡片底部支持按需展开 Giscus（`library-data.js` 下发 `key`，沿用 `/shuoshuo?key=`）；
+    首页顶部留白对齐两侧 `top: 88px`，`hide-aside` 同步隐藏左栏成居中单栏，明暗切换过渡统一 `.2s` 并空闲预加载另一壁纸
+  - **管理页**：错误 toast 限宽换行并延长至 `6s`，发布失败同时刷新 git 状态
 - 最近完成（11-28）：**管理页「发布」能推「已提交未推送」了** —— 原来 `/api/publish` 在工作区干净
   但 `ahead > 0` 时直接返回 ok，push 永远走不到（状态卡在「已保存 · 未发布（1 个提交）」）；
   现在无暂存改动也会 push，前端按 `pushed` 区分提示（不再假报「已推送」）
