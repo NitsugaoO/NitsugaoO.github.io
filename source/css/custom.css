@@ -58,7 +58,7 @@ html .home-side .card-info .author-info-description.revealed .motto-extra {
  * ----------------------------------------------------------------------------
  * 歌词数据 → source/js/lyrics-data.js
  * 滚动/切歌逻辑 → source/js/custom.js（initLyricsCard）
- * 这里只管外观：3 行视窗、向上滚动、中间那行高亮。
+ * 这里只管外观：4 行视窗、向上滚动、当前那行高亮。
  * ========================================================================= */
 
 html .card-lyrics .lyrics {
@@ -69,25 +69,29 @@ html .card-lyrics .lyrics {
    兜底内容比最终结构矮几十像素，留个下限，填充前后右栏不会整块跳。
    注意主题的卡片里没有 .card-content 这层，高度要钉在 #lyrics-root 上。 */
 html .card-lyrics #lyrics-root {
-  min-height: 170px;
+  min-height: 200px;
 }
 
-/* 整张卡也给个下限：歌词是异步填的，兜底内容 ≈ 254px 高。
+/* 整张卡也给个下限：歌词是异步填的，提前留出高度，
    任何「内容还没到位」的瞬间都不该让下面的标签卡往上缩。 */
 html.home-mode #aside-content #card-lyrics {
-  min-height: 254px;
+  min-height: 284px;
 }
 
-/* 视窗：固定 3 行高，多出来的裁掉。
+/* 视窗：固定 4 行高，多出来的裁掉。
    font-size 定在这里，下面行高用 em 才能和视窗高对应上。 */
 html .card-lyrics .lyrics-viewport {
   position: relative;
-  height: calc(3 * 1.9em);
+  height: calc(4 * 1.9em);
   overflow: hidden;
   font-size: .92em;
   /* 上下边缘淡出，歌词进出视窗时不会硬切 */
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0) 0, #000 15%, #000 85%, rgba(0,0,0,0) 100%);
-          mask-image: linear-gradient(to bottom, rgba(0,0,0,0) 0, #000 15%, #000 85%, rgba(0,0,0,0) 100%);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0) 0, #000 12%, #000 88%, rgba(0,0,0,0) 100%);
+          mask-image: linear-gradient(to bottom, rgba(0,0,0,0) 0, #000 12%, #000 88%, rgba(0,0,0,0) 100%);
+}
+/* 双语歌曲每行更高（3.4em），若不跟着增高视窗，4 行只会露出一两行 */
+html .card-lyrics .lyrics-viewport.has-sub {
+  height: calc(4 * 3.4em);
 }
 
 /* 滚动轨道：一整条歌词上下平移（位移由 JS 算） */
@@ -138,25 +142,13 @@ html .card-lyrics .lyric-line .lyric-sub {
 }
 
 /* 卡片底部：歌名 + 去网易云听（右边是「换一首」按钮） */
-/* 歌词卡的感想：默认只露一两行，卡片 hover 时展开 */
+/* 歌词卡的感想：直接完整显示，不再折叠省略 */
 html .card-lyrics .lyrics-note {
-  max-height: 2.2em;
   margin-top: 8px;
-  overflow: hidden;
   color: var(--ef-grey0);
   font-size: .78em;
   line-height: 1.6;
-  transition: max-height .3s ease;
-}
-/* 只有内容真的被折叠时才加渐变，单行感想不会被遮 */
-html .card-lyrics .lyrics-note.is-collapsible {
-  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
-          mask-image: linear-gradient(to bottom, #000 70%, transparent);
-}
-html .card-lyrics:hover .lyrics-note {
-  max-height: 60em;
-  -webkit-mask-image: none;
-          mask-image: none;
+  word-break: break-word;
 }
 html .card-lyrics .lyrics-note p { margin: 0 0 4px; }
 html .card-lyrics .lyrics-note p:last-child { margin-bottom: 0; }
@@ -255,18 +247,24 @@ html .card-lyrics .lyrics-source:hover {
 /* 「换一首」：歌单只有一首时不会出现（由 JS 控制） */
 html .card-lyrics .lyrics-shuffle {
   flex: none;
-  padding: 2px 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: 0;
+  border-radius: 50%;
   background: none;
   color: var(--ef-grey2);
   font-size: 1em;
   line-height: 1;
   cursor: pointer;
-  transition: color .25s, transform .45s;
+  transition: background-color .2s, color .2s;
 }
 html .card-lyrics .lyrics-shuffle:hover {
+  background: var(--ef-bg2);
   color: var(--ef-green);
-  transform: rotate(180deg);
 }
 
 
@@ -614,6 +612,11 @@ html .feed-item { min-width: 0; }
    而是让主区 flex 吃掉剩余宽度、自己留 20px 右外边距。
    这样两处间距严格相等（都是 20px），不会因为盒子模型/滚动条出现误差。 */
 @media screen and (min-width: 900px) {
+  /* 首页初始顶部与左右 sticky 的 top: 88px 对齐（#page-header 60px + margin 10px + 18px = 88px），
+     避免原 40px padding-top 留下 22px 错位带 */
+  html.home-mode #content-inner.layout {
+    padding-top: 18px;
+  }
   /* 注意：类加在 <html> 上（_config.butterfly.yml 的 head 内联脚本），
      不要写成 body.home-mode —— 那是 runtime 才有的，会导致右栏先排版再挪动 */
   html.home-mode .layout > div:first-child {
@@ -629,6 +632,21 @@ html .feed-item { min-width: 0; }
   html.home-mode #aside-content {
     flex-shrink: 0;    /* 右栏宽度固定，不被主区的内容挤掉（三栏抖动的根因） */
     padding-left: 0;   /* 间距已由主区的 margin-right 提供 */
+  }
+
+  /* 首页「单栏 / 双栏切换」（#hide-aside-btn 会在 html 上切换 .hide-aside）：
+     主题默认只藏右栏 #aside-content，这里连左栏 .home-side 一起收起，
+     中栏居中成真正的单栏时间流 */
+  html.home-mode.hide-aside .layout > div:first-child {
+    flex: 0 1 80%;
+    width: 80%;
+    margin-right: 0;
+  }
+  html.home-mode.hide-aside #recent-posts.home-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html.home-mode.hide-aside .home-side {
+    display: none;
   }
 }
 
@@ -959,6 +977,14 @@ html.home-pending #recent-posts:not(.home-split)::after {
     left: 0;
   }
 }
+@media screen and (min-width: 900px) {
+  html.home-mode.hide-aside.home-pending #recent-posts:not(.home-split)::before {
+    display: none;
+  }
+  html.home-mode.hide-aside.home-pending #recent-posts:not(.home-split)::after {
+    left: 0;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   html.home-pending #recent-posts:not(.home-split)::before,
@@ -1241,6 +1267,41 @@ html .feed-tags {
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 12px;
+}
+html .feed-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+html .feed-foot .feed-tags {
+  margin-top: 0;
+}
+html .feed-comment-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--ef-grey1);
+  font-size: .78em;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color .2s, border-color .2s, color .2s;
+}
+html .feed-comment-btn:hover,
+html .feed-comment-btn.is-open {
+  background: var(--ef-bg2);
+  border-color: var(--ef-bg3);
+  color: var(--ef-green);
+}
+html .feed-shuoshuo-comment {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--ef-bg3);
 }
 html .feed-tag {
   padding: 2px 9px;
@@ -1986,3 +2047,153 @@ html:root:not([data-theme='dark']) #page-header.not-top-img > #nav {
     background: var(--ef-bg1);
   }
 }
+
+
+/* ============================================================================
+ * 十五、顶栏紧凑歌词槽位（#nav-lyrics）
+ * ──────────────────────────────────────────────────────────────────────────
+ * 位置：#nav 中 #blog-info 与 #menus 之间，只吃剩余空间（flex: 1 1 0%; min-width: 0），
+ * 绝不挤占左侧站点名和右侧菜单。窄屏（≤ 1050px）或空间不足时自动隐藏。
+ * ========================================================================= */
+
+html #nav #blog-info {
+  flex: 0 1 auto;
+}
+
+html #nav #menus {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+html #nav #nav-lyrics {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 18px 0 24px;
+  font-size: .74em;
+  color: var(--ef-grey1);
+  overflow: hidden;
+}
+
+/* 独立页面或文章页下拉固定顶栏时（.nav-fixed #blog-info 会切到“文章标题 + 返回首页”，
+   空间可能变窄），让 #blog-info 最多占一定比例，不至于和中间歌词互相顶死 */
+html #page-header.nav-fixed #nav #blog-info {
+  max-width: 32%;
+}
+
+html #nav #nav-lyrics .nav-lyrics-toggle,
+html #nav #nav-lyrics .nav-lyrics-shuffle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ef-grey1);
+  font-size: .92em;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color .2s, color .2s;
+}
+
+html #nav #nav-lyrics .nav-lyrics-toggle:hover,
+html #nav #nav-lyrics .nav-lyrics-shuffle:hover {
+  background: var(--ef-bg2);
+  color: var(--ef-green);
+}
+
+html #nav #nav-lyrics .nav-lyrics-text {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.25;
+  overflow: hidden;
+}
+
+html #nav #nav-lyrics .nav-lyrics-line,
+html #nav #nav-lyrics .nav-lyrics-sub {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+html #nav #nav-lyrics .nav-lyrics-line {
+  color: var(--ef-green);
+}
+
+html #nav #nav-lyrics .nav-lyrics-sub {
+  color: var(--ef-grey0);
+  font-size: .78em;
+  line-height: 1.2;
+}
+
+html #nav #nav-lyrics .nav-lyrics-song {
+  flex: 0 0 auto;
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ef-fg);
+  font-size: .92em;
+  text-decoration: none;
+  transition: color .2s;
+}
+
+html #nav #nav-lyrics .nav-lyrics-song::after {
+  content: '·';
+  margin-left: 8px;
+  color: var(--ef-grey0);
+}
+
+html #nav #nav-lyrics .nav-lyrics-song:hover {
+  color: var(--ef-green);
+}
+
+@media screen and (max-width: 1050px) {
+  html #nav #nav-lyrics {
+    display: none;
+  }
+}
+
+
+/* ============================================================================
+ * 十六、明暗主题切换过渡同步
+ * ──────────────────────────────────────────────────────────────────────────
+ * 之前 #nav（0.5s）、右栏 .cardHover（0.3s）、左/中栏卡片（无 background 过渡，
+ * 只有 border-color .25s）各用各的时长，切换明暗时顶栏/右栏与左/中栏不同步。
+ * 这里把所有顶栏、背景遮罩、三栏卡片及常用芯片的配色过渡统一为 .2s ease。
+ * ========================================================================= */
+
+html #page-header > #nav {
+  transition: background-color .2s ease, color .2s ease, border-color .2s ease,
+    box-shadow .2s ease, transform .2s ease-in-out, opacity .2s ease-in-out;
+}
+
+html #web_bg:before {
+  transition: background-color .2s ease;
+}
+
+html .cardHover,
+html #aside-content .card-widget,
+html .home-side .card-widget,
+html .home-board,
+html .home-pins .home-item,
+html .feed-item,
+html .home-filter,
+html .feed-kind,
+html .feed-tag,
+html .feed-comment-btn {
+  transition: background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease;
+}
+

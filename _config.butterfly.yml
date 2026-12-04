@@ -21,11 +21,9 @@ menu:
   首页: / || fas fa-home
   # 文章库：文件树 + 文章列表（/library/），分类与标签在树内交叉筛选
   文章库: /library/ || fas fa-layer-group
-  # 说说：短动态 / 碎碎念，不走文章库
-  说说: /shuoshuo/ || fas fa-pen-nib
   歌曲: /songs/ || fas fa-music
   友链: /link/ || fas fa-link
-  关于: /about/ || fas fa-user
+  # 「说说」已并在首页时间流，「关于」可点左/右侧栏作者名进入（页面路由保留不 404）
 
 # --------------------------------------
 # Code Blocks Settings

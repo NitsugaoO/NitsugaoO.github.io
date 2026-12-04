@@ -26,7 +26,7 @@
   var MASCOT_SRC = '/img/mascot.webp';
 
   /* 歌词视窗可见行数 */
-  var LYRIC_ROWS = 3;
+  var LYRIC_ROWS = 4;
 
   /* 时钟刷新间隔(ms)：200 表示每秒算 5 次当前时间，对逐行歌词绰绰有余 */
   var LYRIC_TICK = 200;
@@ -166,127 +166,269 @@
   }
 
   function startLyricsCard(songs) {
-    whenReady('#lyrics-root', function (root) {
-      var current = -1;
-      var stopPlayer = null;   // 当前播放器的清理函数，切歌前必须先停
+    var root = document.getElementById('lyrics-root');
+    var nav = document.getElementById('nav');
+    if (!root && !nav) return;
 
-      /* 行高的实测值（字号/字体变化都能跟上）；侧栏在移动端若处于隐藏状态
-         会测得 0，此时退回计算样式里的 line-height。 */
-      function rowHeight(rows) {
-        var h = rows[0] ? rows[0].getBoundingClientRect().height : 0;
-        if (!h && rows[0]) h = parseFloat(window.getComputedStyle(rows[0]).lineHeight) || 0;
-        return h || 24;
+    var current = -1;
+    var stopPlayer = null;   // 当前播放器的清理函数，切歌前必须先停
+
+    /* 参与随机播放的索引池（shuffle: false 的旧歌排除）；空时退回全歌单 */
+    var shufflePool = [];
+    songs.forEach(function (item, index) {
+      if (item.shuffle !== false) shufflePool.push(index);
+    });
+    if (!shufflePool.length) {
+      songs.forEach(function (_, index) { shufflePool.push(index); });
+    }
+
+    function pickRandomIndex(exclude) {
+      var candidates = shufflePool.filter(function (index) { return index !== exclude; });
+      if (!candidates.length) return exclude >= 0 ? exclude : 0;
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    }
+
+    /* ---- 顶栏紧凑歌词槽位（#blog-info 与 #menus 之间）------------------ */
+    function ensureNavSlot() {
+      if (!nav) return null;
+      var slot = nav.querySelector('#nav-lyrics');
+      if (slot) return slot;
+
+      var menus = document.getElementById('menus');
+      if (!menus || !menus.parentNode) return null;
+
+      slot = document.createElement('div');
+      slot.id = 'nav-lyrics';
+      slot.className = 'nav-lyrics';
+
+      var toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'nav-lyrics-toggle';
+      toggle.innerHTML = '<i class="fas fa-play"></i>';
+      toggle.setAttribute('aria-label', '播放');
+      toggle.title = '播放 / 暂停';
+
+      var textWrap = document.createElement('div');
+      textWrap.className = 'nav-lyrics-text';
+
+      var text = document.createElement('span');
+      text.className = 'nav-lyrics-line';
+
+      var sub = document.createElement('span');
+      sub.className = 'nav-lyrics-sub';
+
+      textWrap.appendChild(text);
+      textWrap.appendChild(sub);
+
+      var source = document.createElement('a');
+      source.className = 'nav-lyrics-song';
+      source.target = '_blank';
+      source.rel = 'noopener';
+
+      slot.appendChild(toggle);
+
+      if (shufflePool.length > 1) {
+        var shuffleBtn = document.createElement('button');
+        shuffleBtn.type = 'button';
+        shuffleBtn.className = 'nav-lyrics-shuffle';
+        shuffleBtn.innerHTML = '<i class="fas fa-random"></i>';
+        shuffleBtn.setAttribute('aria-label', '换一首');
+        shuffleBtn.title = '换一首';
+        shuffleBtn.addEventListener('click', function () {
+          show(pickRandomIndex(current));
+        });
+        slot.appendChild(shuffleBtn);
       }
 
-      /* ---- 时间轴播放器：无声，但时间是真的 ---------------------------- */
-      function playTimeline(refs, timeline, duration) {
-        var rows = refs.rows;
-        var start = Math.max(0, timeline[0].time - LYRIC_LEAD_IN);   // 跳前奏
-        var base = start;      // 时钟基准（秒）
-        var t0 = 0;            // performance.now() 对应 base 的那一刻
-        var playing = false;
-        var timer = null;
-        var active = -1;
+      slot.appendChild(source);
+      slot.appendChild(textWrap);
 
-        function elapsed() {
-          return playing ? base + (window.performance.now() - t0) / 1000 : base;
+      menus.parentNode.insertBefore(slot, menus);
+      return slot;
+    }
+
+    var navSlot = ensureNavSlot();
+    var navRefs = navSlot ? {
+      slot: navSlot,
+      toggle: navSlot.querySelector('.nav-lyrics-toggle'),
+      line: navSlot.querySelector('.nav-lyrics-line'),
+      sub: navSlot.querySelector('.nav-lyrics-sub'),
+      song: navSlot.querySelector('.nav-lyrics-song')
+    } : null;
+
+    function setNavText(mainText, subText) {
+      if (!navRefs) return;
+      navRefs.line.textContent = mainText || '';
+      navRefs.line.title = mainText || '';
+      var hasSub = !!subText;
+      navRefs.sub.textContent = subText || '';
+      navRefs.sub.title = subText || '';
+      navRefs.sub.style.display = hasSub ? '' : 'none';
+      navRefs.slot.classList.toggle('has-sub', hasSub);
+    }
+
+    function updateNavSong(song, fallbackLine, fallbackSub) {
+      if (!navRefs) return;
+      navRefs.song.href = song.url || '#';
+      navRefs.song.textContent = song.title || '';
+      navRefs.song.title = song.title + (song.artist ? ' · ' + song.artist : '');
+      if (fallbackLine !== undefined) {
+        setNavText(fallbackLine, fallbackSub);
+      }
+      if (navRefs.toggle) {
+        navRefs.toggle.style.display = fallbackLine === undefined ? '' : 'none';
+      }
+    }
+
+    /* 行高的实测值（字号/字体变化都能跟上）；侧栏在移动端若处于隐藏状态
+       会测得 0，此时退回计算样式里的 line-height。 */
+    function rowHeight(rows) {
+      var h = rows[0] ? rows[0].getBoundingClientRect().height : 0;
+      if (!h && rows[0]) h = parseFloat(window.getComputedStyle(rows[0]).lineHeight) || 0;
+      return h || 24;
+    }
+
+    /* ---- 时间轴播放器：无声，但时间是真的 ---------------------------- */
+    function playTimeline(refs, timeline, duration, navRows) {
+      var rows = refs.rows;
+      var start = Math.max(0, timeline[0].time - LYRIC_LEAD_IN);   // 跳前奏
+      var base = start;      // 时钟基准（秒）
+      var t0 = 0;            // performance.now() 对应 base 的那一刻
+      var playing = false;
+      var timer = null;
+      var active = -1;
+
+      function elapsed() {
+        return playing ? base + (window.performance.now() - t0) / 1000 : base;
+      }
+
+      function indexAt(t) {
+        var i = -1;
+        for (var k = 0; k < timeline.length; k++) {
+          if (timeline[k].time <= t) i = k; else break;
+        }
+        return i;
+      }
+
+      /* 高亮第 i 行，并把它挪到视窗中间（首尾夹住，避免露出空白） */
+      function paint(i) {
+        if (i === active) return;
+        active = i;
+
+        for (var k = 0; k < rows.length; k++) {
+          rows[k].classList.toggle('is-active', k === i);
         }
 
-        function indexAt(t) {
-          var i = -1;
-          for (var k = 0; k < timeline.length; k++) {
-            if (timeline[k].time <= t) i = k; else break;
-          }
-          return i;
-        }
-
-        /* 高亮第 i 行，并把它挪到视窗中间（首尾夹住，避免露出空白） */
-        function paint(i) {
-          if (i === active) return;
-          active = i;
-
-          for (var k = 0; k < rows.length; k++) {
-            rows[k].classList.toggle('is-active', k === i);
-          }
-
+        if (refs.track && rows.length) {
           var middle = (LYRIC_ROWS - 1) >> 1;
           var max = Math.max(0, rows.length - LYRIC_ROWS);
           var top = Math.min(Math.max(i - middle, 0), max);
           refs.track.style.transform = 'translateY(' + (-top * rowHeight(rows)) + 'px)';
         }
 
-        function tick() {
-          var t = elapsed();
-
-          /* 唱完一轮就回到起点重新开始（歌词卡是装饰，循环比停住好） */
-          if (t >= duration) { seek(start); return; }
-
-          paint(indexAt(t));
-          refs.bar.style.width = (t / duration * 100) + '%';
-          refs.time.textContent = fmtTime(t) + ' / ' + fmtTime(duration);
+        if (navRefs) {
+          var navRow = i >= 0 && navRows && navRows[i] ? navRows[i] : (navRows && navRows[0]);
+          setNavText(navRow ? navRow.main : '', navRow ? navRow.sub : '');
         }
-
-        function seek(t) {
-          base = t;
-          t0 = window.performance.now();
-          active = -1;
-          tick();
-        }
-
-        function play() {
-          if (playing) return;
-          playing = true;
-          t0 = window.performance.now();
-          refs.toggle.innerHTML = '<i class="fas fa-pause"></i>';
-          refs.toggle.setAttribute('aria-label', '暂停');
-          timer = window.setInterval(tick, LYRIC_TICK);
-          tick();
-        }
-
-        function pause() {
-          if (!playing) return;
-          base = base + (window.performance.now() - t0) / 1000;   // 把时间冻在当前这一刻
-          playing = false;
-          refs.toggle.innerHTML = '<i class="fas fa-play"></i>';
-          refs.toggle.setAttribute('aria-label', '播放');
-          if (timer) { window.clearInterval(timer); timer = null; }
-        }
-
-        refs.toggle.addEventListener('click', function () {
-          if (playing) { pause(); } else { play(); }
-        });
-
-        seek(start);
-        play();
-
-        return function () {
-          playing = false;
-          if (timer) { window.clearInterval(timer); timer = null; }
-        };
       }
 
-      /* ---- 没有 LRC 时的降级：静态显示开头几行 ------------------------- */
-      function paintStatic(refs) {
-        refs.track.style.transform = 'translateY(0)';
-        if (refs.rows[0]) refs.rows[0].classList.add('is-active');
+      function tick() {
+        var t = elapsed();
+
+        /* 唱完一轮：能随机切歌就切下一首，否则单曲循环 */
+        if (t >= duration) {
+          if (shufflePool.length > 1) {
+            show(pickRandomIndex(current));
+            return;
+          }
+          seek(start);
+          return;
+        }
+
+        paint(indexAt(t));
+        if (refs.bar) refs.bar.style.width = (t / duration * 100) + '%';
+        if (refs.time) refs.time.textContent = fmtTime(t) + ' / ' + fmtTime(duration);
       }
 
-      /* ---- 把某一首歌渲染进卡片 ---------------------------------------- */
-      function build(song, timeline, translations) {
-        if (stopPlayer) { stopPlayer(); stopPlayer = null; }
+      function seek(t) {
+        base = t;
+        t0 = window.performance.now();
+        active = -1;
+        tick();
+      }
 
-        /* 每行：主文 + 可选翻译（按时间戳对齐，四舍五入到 0.1s） */
-        var rows = timeline
-          ? timeline.map(function (row) {
-              return {
-                main: row.text,
-                sub: (translations && translations[Math.round(row.time * 10)]) || ''
-              };
-            })
-          : (song.lines || []).slice(0, LYRIC_ROWS).map(function (text) {
-              return { main: text, sub: '' };
-            });
+      function setPlayIcon(isPlaying) {
+        var html = isPlaying ? '<i class="fas fa-pause"></i>' : '<i class="fas fa-play"></i>';
+        var label = isPlaying ? '暂停' : '播放';
+        if (refs.toggle) {
+          refs.toggle.innerHTML = html;
+          refs.toggle.setAttribute('aria-label', label);
+        }
+        if (navRefs && navRefs.toggle) {
+          navRefs.toggle.innerHTML = html;
+          navRefs.toggle.setAttribute('aria-label', label);
+        }
+      }
 
+      function play() {
+        if (playing) return;
+        playing = true;
+        t0 = window.performance.now();
+        setPlayIcon(true);
+        timer = window.setInterval(tick, LYRIC_TICK);
+        tick();
+      }
+
+      function pause() {
+        if (!playing) return;
+        base = base + (window.performance.now() - t0) / 1000;   // 把时间冻在当前这一刻
+        playing = false;
+        setPlayIcon(false);
+        if (timer) { window.clearInterval(timer); timer = null; }
+      }
+
+      function onToggleClick() {
+        if (playing) { pause(); } else { play(); }
+      }
+
+      if (refs.toggle) refs.toggle.addEventListener('click', onToggleClick);
+      if (navRefs && navRefs.toggle) navRefs.toggle.addEventListener('click', onToggleClick);
+
+      seek(start);
+      play();
+
+      return function () {
+        playing = false;
+        if (timer) { window.clearInterval(timer); timer = null; }
+        if (navRefs && navRefs.toggle) navRefs.toggle.removeEventListener('click', onToggleClick);
+      };
+    }
+
+    /* ---- 没有 LRC 时的降级：静态显示开头几行 ------------------------- */
+    function paintStatic(refs) {
+      if (refs.track) refs.track.style.transform = 'translateY(0)';
+      if (refs.rows[0]) refs.rows[0].classList.add('is-active');
+    }
+
+    /* ---- 把某一首歌渲染进卡片 ---------------------------------------- */
+    function build(song, timeline, translations) {
+      if (stopPlayer) { stopPlayer(); stopPlayer = null; }
+
+      /* 每行：主文 + 可选翻译（按时间戳对齐，四舍五入到 0.1s） */
+      var rows = timeline
+        ? timeline.map(function (row) {
+            return {
+              main: row.text,
+              sub: (translations && translations[Math.round(row.time * 10)]) || ''
+            };
+          })
+        : (song.lines || []).slice(0, LYRIC_ROWS).map(function (text) {
+            return { main: text, sub: '' };
+          });
+
+      var refs = { rows: [] };
+
+      if (root) {
         var hasSub = rows.some(function (row) { return !!row.sub; });
         var track = document.createElement('div');
         track.className = 'lyrics-track' + (hasSub ? ' has-sub' : '');
@@ -310,10 +452,10 @@
         });
 
         var viewport = document.createElement('div');
-        viewport.className = 'lyrics-viewport';
+        viewport.className = 'lyrics-viewport' + (hasSub ? ' has-sub' : '');
         viewport.appendChild(track);
 
-        var refs = { track: track, rows: track.children };
+        refs = { track: track, rows: track.children };
 
         var root2 = document.createDocumentFragment();
         root2.appendChild(viewport);
@@ -369,10 +511,6 @@
         foot.appendChild(link);
 
         /* 换一首：只在「参与随机播放」的歌里挑（shuffle: false 的旧歌排除） */
-        var shufflePool = [];
-        songs.forEach(function (item, index) {
-          if (item.shuffle !== false) shufflePool.push(index);
-        });
         if (shufflePool.length > 1) {
           var btn = document.createElement('button');
           btn.className = 'lyrics-shuffle';
@@ -381,9 +519,7 @@
           btn.setAttribute('aria-label', '换一首');
           btn.innerHTML = '<i class="fas fa-random"></i>';
           btn.addEventListener('click', function () {
-            var candidates = shufflePool.filter(function (index) { return index !== current; });
-            var next = candidates[Math.floor(Math.random() * candidates.length)];
-            if (next !== undefined) show(next);
+            show(pickRandomIndex(current));
           });
           foot.appendChild(btn);
         }
@@ -393,76 +529,77 @@
         root.innerHTML = '';
         root.appendChild(root2);
         root.dataset.built = '1';   /* 之后切歌才显示 loading */
-
-        /* 感想超过默认折叠高度时才加底部渐变；只有一行就完整显示 */
-        var noteEl = root2.querySelector('.lyrics-note');
-        if (noteEl && noteEl.scrollHeight > noteEl.clientHeight + 2) {
-          noteEl.classList.add('is-collapsible');
-        }
-
-        if (timeline) {
-          /* 时长：优先用数据里的 duration，否则拿最后一句 + 8 秒收尾 */
-          var duration = song.duration || (timeline[timeline.length - 1].time + 8);
-          stopPlayer = playTimeline(refs, timeline, duration);
-        } else {
-          paintStatic(refs);
-        }
       }
 
-      /* ---- 切到第 index 首歌 -------------------------------------------- */
-      function show(index) {
-        current = index;
-        var song = songs[index];
+      updateNavSong(
+        song,
+        timeline ? undefined : ((rows[0] && rows[0].main) || ''),
+        timeline ? undefined : ((rows[0] && rows[0].sub) || '')
+      );
 
-        if (stopPlayer) { stopPlayer(); stopPlayer = null; }
+      if (timeline) {
+        /* 时长：优先用数据里的 duration，否则拿最后一句 + 8 秒收尾 */
+        var duration = song.duration || (timeline[timeline.length - 1].time + 8);
+        stopPlayer = playTimeline(refs, timeline, duration, rows);
+      } else {
+        paintStatic(refs);
+      }
+    }
 
-        if (!song.lrc) { build(song, null); return; }
+    /* ---- 切到第 index 首歌 -------------------------------------------- */
+    function show(index) {
+      current = index;
+      var song = songs[index];
 
-        /* 首次进页面不动 DOM：root 里是 widget.yml 的兜底歌词，跟最终结构
-           差不多高；整块换成一行「加载歌词…」会让右栏塌下去再长回来
-           （实测 CLS 里最明显的一笔）。只有用户主动切歌时才换成 loading。 */
-        if (root.dataset.built) root.innerHTML = '<p class="lyrics-loading">加载歌词…</p>';
+      if (stopPlayer) { stopPlayer(); stopPlayer = null; }
 
-        /* 记下这一轮是给第几首歌发的请求：若用户又快速切了歌，
-           晚回来的旧响应就不能再覆盖新内容。 */
-        var token = index;
+      if (!song.lrc) { build(song, null); return; }
 
-        window.fetch(song.lrc)
-          .then(function (res) {
-            if (!res.ok) throw new Error(res.status);
-            return res.text();
-          })
-          .then(function (text) {
-            if (token !== current) return;
-            var timeline = parseLrc(text);
-            if (!timeline.length) { build(song, null); return; }
+      /* 首次进页面不动 DOM：root 里是 widget.yml 的兜底歌词，跟最终结构
+         差不多高；整块换成一行「加载歌词…」会让右栏塌下去再长回来
+         （实测 CLS 里最明显的一笔）。只有用户主动切歌时才换成 loading。 */
+      if (root && root.dataset.built) root.innerHTML = '<p class="lyrics-loading">加载歌词…</p>';
+      if (navRefs) updateNavSong(song, '加载歌词…');
 
-            /* 有翻译就一起拉，按时间戳合并成双语行 */
-            if (!song.tlrc) { build(song, timeline); return; }
+      /* 记下这一轮是给第几首歌发的请求：若用户又快速切了歌，
+         晚回来的旧响应就不能再覆盖新内容。 */
+      var token = index;
 
-            window.fetch(song.tlrc)
-              .then(function (res) { return res.ok ? res.text() : ''; })
-              .then(function (transText) {
-                if (token !== current) return;
-                var map = {};
-                parseLrc(transText).forEach(function (row) {
-                  map[Math.round(row.time * 10)] = row.text;
-                });
-                build(song, timeline, map);
-              })
-              .catch(function () {
-                if (token === current) build(song, timeline);
+      window.fetch(song.lrc)
+        .then(function (res) {
+          if (!res.ok) throw new Error(res.status);
+          return res.text();
+        })
+        .then(function (text) {
+          if (token !== current) return;
+          var timeline = parseLrc(text);
+          if (!timeline.length) { build(song, null); return; }
+
+          /* 有翻译就一起拉，按时间戳合并成双语行 */
+          if (!song.tlrc) { build(song, timeline); return; }
+
+          window.fetch(song.tlrc)
+            .then(function (res) { return res.ok ? res.text() : ''; })
+            .then(function (transText) {
+              if (token !== current) return;
+              var map = {};
+              parseLrc(transText).forEach(function (row) {
+                map[Math.round(row.time * 10)] = row.text;
               });
-          })
-          .catch(function () {
-            if (token !== current) return;
-            /* 拿不到 LRC 也不要留白：退回纯文本歌词 */
-            build(song, null);
-          });
-      }
+              build(song, timeline, map);
+            })
+            .catch(function () {
+              if (token === current) build(song, timeline);
+            });
+        })
+        .catch(function () {
+          if (token !== current) return;
+          /* 拿不到 LRC 也不要留白：退回纯文本歌词 */
+          build(song, null);
+        });
+    }
 
-      show(0);   /* 从第一首开始；随机留给「换一首」按钮 */
-    });
+    show(pickRandomIndex(-1));   /* 每次进页面也随机抽一首，避免总是固定第一首 */
   }
 
   /* ==========================================================================
@@ -561,6 +698,17 @@
     }
   }
 
+  /* ---- 8. 预加载另一套主题壁纸，避免初次切换明暗时卡顿/不同步 --------- */
+  function preloadOppositeWallpaper() {
+    var alt = document.documentElement.getAttribute('data-theme') === 'dark'
+      ? '/images/wallpaper-light.webp'
+      : '/images/wallpaper-dark.webp';
+    window.setTimeout(function () {
+      var img = new window.Image();
+      img.src = alt;
+    }, 1200);
+  }
+
   /* ---- 入口 ------------------------------------------------------------- */
   function init() {
     linkAuthorName();
@@ -570,6 +718,7 @@
     linkMetaToLibrary();
     linkSiteDataToLibrary();
     whenReady('#aside-content', placeLyricsCard);
+    preloadOppositeWallpaper();
   }
 
   /* 这个脚本是 defer：执行时 DOM 已经解析完，直接跑就行。

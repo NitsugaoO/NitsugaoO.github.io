@@ -52,6 +52,82 @@
     return box;
   }
 
+  /* ---- 首页说说 Giscus 评论（按需展开，沿用 /shuoshuo?key=xxx） -------- */
+  var GISCUS_CONFIG = {
+    repo: 'NitsugaoO/NitsugaoO.github.io',
+    repoId: 'R_kgDOVL5ulg',
+    categoryId: 'DIC_kwDOVL5uls4DJaLq',
+    lightTheme: 'light',
+    darkTheme: 'dark_dimmed'
+  };
+  var openComment = null;   /* { box, btn, key } */
+  var themeHookRegistered = false;
+
+  function giscusTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark'
+      ? GISCUS_CONFIG.darkTheme
+      : GISCUS_CONFIG.lightTheme;
+  }
+
+  function registerGiscusThemeSync() {
+    if (themeHookRegistered) return;
+    themeHookRegistered = true;
+    if (window.btf && typeof window.btf.addGlobalFn === 'function') {
+      window.btf.addGlobalFn('themeChange', function (theme) {
+        var iframe = document.querySelector('.feed-shuoshuo-comment iframe.giscus-frame');
+        if (!iframe || !iframe.contentWindow) return;
+        iframe.contentWindow.postMessage({
+          giscus: {
+            setConfig: {
+              theme: theme === 'dark' ? GISCUS_CONFIG.darkTheme : GISCUS_CONFIG.lightTheme
+            }
+          }
+        }, 'https://giscus.app');
+      }, 'home-shuoshuo-giscus');
+    }
+  }
+
+  function closeOpenShuoshuoComment() {
+    if (!openComment) return;
+    openComment.box.innerHTML = '';
+    openComment.box.hidden = true;
+    if (openComment.btn) openComment.btn.classList.remove('is-open');
+    openComment = null;
+  }
+
+  function toggleShuoshuoComment(item, box, btn) {
+    if (openComment && openComment.box === box) {
+      closeOpenShuoshuoComment();
+      return;
+    }
+
+    closeOpenShuoshuoComment();
+    registerGiscusThemeSync();
+
+    box.innerHTML = '';
+    box.hidden = false;
+    btn.classList.add('is-open');
+
+    var script = document.createElement('script');
+    script.src = 'https://giscus.app/client.js';
+    script.setAttribute('data-repo', GISCUS_CONFIG.repo);
+    script.setAttribute('data-repo-id', GISCUS_CONFIG.repoId);
+    script.setAttribute('data-category-id', GISCUS_CONFIG.categoryId);
+    script.setAttribute('data-mapping', 'specific');
+    script.setAttribute('data-term', '/shuoshuo?key=' + item.key);
+    script.setAttribute('data-strict', '0');
+    script.setAttribute('data-reactions-enabled', '1');
+    script.setAttribute('data-emit-metadata', '0');
+    script.setAttribute('data-input-position', 'top');
+    script.setAttribute('data-theme', giscusTheme());
+    script.setAttribute('data-lang', 'zh-CN');
+    script.setAttribute('crossorigin', 'anonymous');
+    script.async = true;
+
+    box.appendChild(script);
+    openComment = { box: box, btn: btn, key: item.key };
+  }
+
   /* ---- 说说卡片 ---------------------------------------------------------- */
   function shuoshuoCard(item) {
     var card = el('article', 'feed-item feed-shuoshuo');
@@ -74,7 +150,31 @@
     card.appendChild(body);
 
     var tags = tagList(item.tags);
-    if (tags) card.appendChild(tags);
+
+    if (tags || item.key) {
+      var foot = el('div', 'feed-foot');
+      if (tags) foot.appendChild(tags);
+
+      if (item.key) {
+        var commentBox = el('div', 'feed-shuoshuo-comment');
+        commentBox.hidden = true;
+
+        var commentBtn = el('button', 'feed-comment-btn');
+        commentBtn.type = 'button';
+        commentBtn.title = '查看 / 发表评论';
+        commentBtn.setAttribute('aria-label', '评论');
+        commentBtn.appendChild(el('i', 'fa-regular fa-comments'));
+        commentBtn.appendChild(document.createTextNode(' 评论'));
+        commentBtn.addEventListener('click', function () {
+          toggleShuoshuoComment(item, commentBox, commentBtn);
+        });
+        foot.appendChild(commentBtn);
+        card.appendChild(foot);
+        card.appendChild(commentBox);
+      } else {
+        card.appendChild(foot);
+      }
+    }
 
     return card;
   }
@@ -237,6 +337,7 @@
     var feed = el('div', 'home-feed');
 
     function paintFeed() {
+      closeOpenShuoshuoComment();
       feed.innerHTML = '';
 
       var list = items.filter(function (item) {

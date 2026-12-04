@@ -77,7 +77,7 @@
     window.clearTimeout(toast.timer);
     toast.timer = window.setTimeout(function () {
       toastEl.classList.remove('is-show');
-    }, 2600);
+    }, isError ? 6000 : 2600);
   }
 
   function setDirty(value) {
@@ -2354,7 +2354,11 @@
         console.log(result.output);
         refreshGit();
       })
-      .catch(function (err) { toast('发布失败：' + err.message, true); })
+      .catch(function (err) {
+        toast('发布失败：' + err.message, true);
+        console.error('发布失败：', err);
+        refreshGit();
+      })
       .then(function () {
         btn.disabled = false;
         btn.textContent = '发布';

@@ -74,6 +74,7 @@ hexo.extend.generator.register('library_and_feed', function (locals) {
     var dateStr = String(item.date || '');
     feed.push({
       kind: 'shuoshuo',
+      key: item.key || '',
       /* YAML 里的日期会被解析成 Date，String() 后是 ISO 格式，
          这里统一成 "YYYY-MM-DD HH:mm" 好看一些 */
       date: dateStr.slice(0, 16).replace('T', ' '),

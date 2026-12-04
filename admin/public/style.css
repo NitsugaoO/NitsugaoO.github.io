@@ -966,11 +966,13 @@ main {
   left: 50%;
   bottom: 28px;
   z-index: 20;
+  max-width: min(720px, calc(100vw - 32px));
   padding: 9px 20px;
   border: 1px solid var(--green);
   border-radius: 20px;
   background: var(--bg2);
   color: var(--fg);
+  word-break: break-word;
   transform: translate(-50%, 20px);
   opacity: 0;
   pointer-events: none;
