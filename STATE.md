@@ -1,7 +1,7 @@
 # 博客状态
 
-updated: 2026-12-04 · code: `161e800`（最后一次改动站点代码/配置的提交）
-> 判据：`git log -1 -- admin tools scripts source/css source/js source/exercise source/wangan-cards _config.yml _config.butterfly.yml`
+updated: 2026-12-15 · code: `1a8f9e4`（最后一次改动站点代码/配置的提交）
+> 判据：`git log -1 --format=%h -- admin tools scripts source/css source/js source/exercise source/ankicards source/wangan-cards _config.yml _config.butterfly.yml`
 > （不含整个 `source`：只改文章/说说/图片的内容提交不算代码变动，早期判据会误报。
 > `source/exercise` 在判据里，是因为它的 `data.js` 会随题库重新构建而变。）
 > `master` 与 `origin/master` 是否同步，开工时自己看 `git status` / `git log`。
@@ -20,7 +20,7 @@ updated: 2026-12-04 · code: `161e800`（最后一次改动站点代码/配置�
   push 后自动构建
 - 页面结构：首页三栏（`source/js/home.js` 接管，数据来自 `/feed.json`）、文章库（`/library.json`）、
   **歌曲页 `/songs/`**、说说、关于、友链、标签、分类、**站内视频（`source/videos/`）**、
-  **两个独立静态页 `/exercise/` `/wangan-cards/`**（不进 Hexo 渲染，`_config.yml` 的 `skip_render` 原样复制）
+  **两个独立静态页 `/exercise/` `/ankicards/`**（不进 Hexo 渲染，`_config.yml` 的 `skip_render` 原样复制；原 `/wangan-cards/` 保留为兼容跳转页）
   （顶栏菜单精简为 首页 / 文章库 / 歌曲 / 友链；`/shuoshuo/` 与 `/about/` 保留路由但不再挂在顶栏）
 - 字体：全站 **JetBrains Maple Mono**（子集化分片自托管：`tools/build-fonts.py` →
   `source/fonts/JetBrainsMapleMono/` + `source/css/fonts.css`），首屏只下 latin + han-site ≈ 362 KB
@@ -37,6 +37,18 @@ updated: 2026-12-04 · code: `161e800`（最后一次改动站点代码/配置�
   顶栏区分 未保存 / 已保存未发布 / 已同步，可发布）。单张图片上限 **17 MB** ——
   `server.js` 的 `MAX_BODY_CHARS`（24 MB 字符 ≈ 17 MB 文件）与 `content.js` 的 `MAX_IMAGE_BYTES`
   **必须一起改**，只改一边不生效
+- 最近完成（12-15，`1a8f9e4`）：**通用记忆卡 `/ankicards/`（Anki 导入/导出 + Everforest 双主题 + 公开卡组分享）**
+  - 由原 `/wangan-cards/` 单文件升级为多卡组通用静态应用 `source/ankicards/`（Everforest hard 暗/亮双主题；暂不入顶栏菜单），
+    `/wangan-cards/` 保留为兼容跳转页（携带 `?sync=` 参数自动跳往 `/ankicards/?deck=wangan`）
+  - 数据与进度隔离：按 `deckId` 隔离多存档与打卡统计（`localStorage['ankicards-state-v1']` / `'ankicards-sync-v1'`），
+    支持「考前突击（答对 N 次归档）」与「长期记忆（经典 SM-2）」双模式，首次启动自动无损迁移 `wangan-cards-v2` / `wangan-sync-v1`；
+    浏览器端导入的卡组与媒体 Blob 存 IndexedDB（`ankicards-db`）
+  - 浏览器端导入与渲染：按需懒加载本地 `vendor/`（`fflate` + `fzstd` + `sql.js` + `katex`），支持 `.apkg`
+    （兼容 `anki2` / `anki21` / Anki 23.10+ Zstd `anki21b` + Protobuf 媒体映射）、`.txt/.tsv/.csv`、`.json/.zip`；
+    支持还原 Anki Mustache 模板并将任意卡组配色/组件接管为 Everforest 双主题，支持 `[[...]]` 与 `{{cN::...}}` 挖空、安全 HTML 清洗、图片/音频 `[sound:]`、KaTeX
+  - 公开分享卡组与 CLI 工具：新增 `tools/import-anki-deck.mjs` 与 `tools/export-anki-apkg.mjs`；
+    `decks/index.json` 目前登记 `wangan`（121 张，`wangan.json` + `wangan.apkg`）与 `cet4-flags`
+    （四级红蓝旗单词 319 张，补齐 `coherent`/`dispute`/`valve`/`bachelor`，`deck.json` + `cet4-flags.apkg`）
 - 最近完成（12-04，`161e800`）：
   - **歌词与顶栏**：侧栏歌词卡改为首屏随机 + 播完自动随机切歌（`shuffle !== false` 池）、视窗 4 行
     且感想不再折叠；顶栏 `#nav` 左侧新增紧凑双语歌词 `#nav-lyrics`（暂停 → 换一首 → 米色歌名 → 双语歌词，
@@ -53,9 +65,7 @@ updated: 2026-12-04 · code: `161e800`（最后一次改动站点代码/配置�
     产物在 `source/exercise/`（`data.js` 6 MB，构建期预渲染好的 KaTeX HTML，**别手改**），
     源码工程是 `~/Desktop/数学相关作业/quiz-build`（`node build.mjs --out <目录>`）。
     **期末可能整体下线**：`git rm -r source/exercise` + 删 `skip_render` 那行
-  - `/wangan-cards/` 网安期中记忆卡：单文件 `source/wangan-cards/index.html`（内联 CSS/JS，无框架），
-    121 张卡 / 7 讲 / 5 类；间隔重复（答对 2 次归档「已掌握」）+ 多存档 + GitHub Gist 云同步（`wgs1:` 同步码）；
-    进度存 localStorage（`wangan-cards-v2` / `wangan-sync-v1`）。**这块打算长期留着继续完善**
+  - `/wangan-cards/` 网安期中记忆卡：已于 12-15 升级并迁入 `/ankicards/?deck=wangan`（原路径保留兼容跳转与无损进度迁移）
 - 最近完成（11-10）：**壁纸 + 亚克力**
   - 壁纸：`source/images/wallpaper-dark.webp`（538 KB）/ `wallpaper-light.webp`（88 KB），
     2560×1440 webp q72；`_config.butterfly.yml` 的 `background` 指向暗色那张（主题只支持一张），
@@ -103,7 +113,7 @@ updated: 2026-12-04 · code: `161e800`（最后一次改动站点代码/配置�
 | 图片组 / 缩略图改写 | `scripts/img-group.js`（Markdown 阶段分组）、`scripts/img-thumb.js`（HTML 阶段兜底 + 缩略图） |
 | 媒体路径改写 | `scripts/img-path.js`（`../images/`、`../videos/` → 站点绝对路径；跳过代码块 / `{% raw %}` / 行内代码） |
 | 站内视频 | `source/videos/`（原样复制到 `/videos/`）；**单文件 ≤ 25 MiB**，文件名不能以 `_` 开头 |
-| 独立静态页 | `source/exercise/`（练习产物，**勿手改**；源码 `~/Desktop/数学相关作业/quiz-build`）与 `source/wangan-cards/index.html`（单文件记忆卡）；靠 `_config.yml` 的 `skip_render`（`exercise/**`、`wangan-cards/**`）原样复制 |
+| 独立静态页 | `source/exercise/`（练习产物，**勿手改**；源码 `~/Desktop/数学相关作业/quiz-build`）、`source/ankicards/`（通用记忆卡：公开卡组在 `decks/`，本地转换导出工具 `tools/{import-anki-deck,export-anki-apkg}.mjs`）与 `source/wangan-cards/index.html`（兼容跳转页）；靠 `_config.yml` 的 `skip_render`（`exercise/**`、`ankicards/**`、`wangan-cards/**`）原样复制 |
 | 灯箱（本地） | `source/js/vendor/fancybox.umd.min.js` + `source/css/fancybox.css` |
 | 自定义行为 | `source/js/custom.js`、`source/js/home.js`、`source/js/library.js`、`source/js/songs.js` |
 | 本地管理页 | `admin/`（`server.js` 后端、`content.js` 数据、`fonts.js` 字体、`public/app.js` 前端） |
