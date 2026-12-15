@@ -30,7 +30,8 @@ code_dir: downloads/code
 i18n_dir: :lang
 skip_render:
   - 'exercise/**'   # 数分交互练习题库：独立静态页，原样复制到 public/exercise/
-  - 'wangan-cards/**' # 网安期中记忆卡：独立静态页，原样复制到 public/wangan-cards/
+  - 'ankicards/**'  # 通用记忆卡（含 Anki 导入）：独立静态页，原样复制到 public/ankicards/
+  - 'wangan-cards/**' # 原网安期中记忆卡兼容跳转页（迁往 /ankicards/?deck=wangan）
 
 # Writing
 new_post_name: :title.md # File name of new posts

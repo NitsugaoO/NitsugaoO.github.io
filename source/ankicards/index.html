@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AnkiCards · 记忆卡（支持 Anki 导入与分享）</title>
+<script>
+(function () {
+  try {
+    var t = localStorage.getItem('ankicards-theme');
+    if (!t) t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <button type="button" class="brand-mark" id="btnDecksLogo" title="打开卡组库">A</button>
+    <div class="title-wrap">
+      <div class="title">
+        <button type="button" class="deck-switch-btn" id="btnDecks" title="切换或管理卡组">
+          <span id="deckTitle">载入中…</span>
+          <span class="caret">卡组 ▾</span>
+        </button>
+      </div>
+      <div class="sub" id="deckSubtitle">Everforest · 间隔重复记忆卡</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button type="button" class="pill-btn accent" id="btnOpenImport">+ 导入 Anki</button>
+    <button type="button" class="pill-btn" id="btnBrowse">浏览卡片</button>
+    <button type="button" class="pill-btn" id="btnProfile"><span id="pName">第 1 遍</span> ▾</button>
+    <button type="button" class="icon-btn" id="btnTheme" title="切换亮/暗色">
+      <span class="theme-icon"></span>
+    </button>
+  </div>
+</header>
+
+<section class="deck-banner hide" id="deckBanner">
+  <div class="deck-banner-meta" id="deckBannerMeta"></div>
+  <div class="deck-banner-links">
+    <button type="button" class="mini-btn" id="btnShareDeck">复制分享链接</button>
+    <a class="mini-btn hide" id="btnDownloadApkg" target="_blank" rel="noopener">下载 .apkg</a>
+    <button type="button" class="mini-btn" id="btnExportDeck">导出卡组</button>
+  </div>
+</section>
+
+<div class="stats-line">
+  <span>已学 <b id="sLearned">0</b>/<b id="sTotal">0</b></span>
+  <span>已掌握 <b id="sDone">0</b></span>
+  <span>正确率 <b id="sAcc">–</b></span>
+  <span>今日 <b id="sToday">0</b></span>
+  <span>连续 <b id="sStreak">0</b> 天</span>
+  <span>待学 <b id="sDue">0</b></span>
+</div>
+<div class="bar"><i id="barFill"></i></div>
+
+<div class="toolbar">
+  <select id="selGroup" title="按分组筛选"></select>
+  <select id="selCat" title="按类型筛选"></select>
+  <button type="button" class="ghost" id="btnMode">挖空模式</button>
+  <button type="button" class="ghost" id="btnBrowseSmall" style="display:none">浏览</button>
+  <div class="toolbar-right">
+    <button type="button" class="mode-badge" id="btnPolicyBadge" title="在存档与设置中调整学习规则" style="cursor:pointer"></button>
+    <button type="button" class="ghost" id="btnReset">重置本存档</button>
+  </div>
+</div>
+
+<main>
+  <section class="card" id="card">
+    <div class="chead">
+      <span class="pill deck" id="cGroup"></span>
+      <span class="pill" id="cCat"></span>
+      <span class="pill badge-tag hide" id="cDeckSource"></span>
+      <span class="tag" id="cTag"></span>
+    </div>
+    <div class="q" id="cQ"></div>
+    <div class="a" id="cA"></div>
+    <div class="hint" id="cHint"></div>
+  </section>
+</main>
+
+<footer class="acts">
+  <button type="button" class="btn blue" id="btnReveal">揭开<kbd>空格</kbd></button>
+  <button type="button" class="btn red" data-g="1">不会<small>—</small></button>
+  <button type="button" class="btn yel" data-g="2">模糊<small>—</small></button>
+  <button type="button" class="btn grn" data-g="3">会<small>—</small></button>
+</footer>
+
+<!-- 卡组库弹窗 -->
+<div class="modal hide" id="deckModal">
+  <div class="modal-in wide">
+    <h3>
+      <span>卡组库</span>
+      <span style="display:flex;gap:8px">
+        <button type="button" class="pill-btn accent" id="dmImportBtn">+ 导入 Anki / JSON</button>
+        <button type="button" class="ghost" id="dmClose">关闭</button>
+      </span>
+    </h3>
+    <div class="st" style="margin-top:0">选择内置分享卡组开始刷卡，或把你自己的 Anki 卡包（<code>.apkg</code> / <code>.txt</code> / <code>.json</code>）拖到页面导入。</div>
+
+    <h4>站长分享卡组</h4>
+    <div id="dmSiteList"></div>
+
+    <h4>本地导入卡组（保存在当前浏览器 IndexedDB）</h4>
+    <div id="dmLocalList"></div>
+  </div>
+</div>
+
+<!-- 卡片浏览与搜索弹窗 -->
+<div class="modal hide" id="browseModal">
+  <div class="modal-in wide">
+    <h3>
+      <span>卡片浏览器（<span id="bmCount">0</span> 张）</span>
+      <button type="button" class="ghost" id="bmClose">关闭</button>
+    </h3>
+    <div class="prow" style="margin-top:0">
+      <input type="search" id="bmSearch" placeholder="搜索正面、背面、分组或标签…">
+      <select id="bmFilter" style="flex:0 0 auto">
+        <option value="all">全部状态</option>
+        <option value="new">未学</option>
+        <option value="learning">学习 / 复习中</option>
+        <option value="done">已掌握</option>
+      </select>
+    </div>
+    <div id="bmList" style="margin-top:12px"></div>
+  </div>
+</div>
+
+<!-- Anki 导入向导弹窗 -->
+<div class="modal hide" id="importModal">
+  <div class="modal-in wide">
+    <h3>
+      <span>导入卡组（支持 Anki .apkg / .txt / .json / .zip）</span>
+      <button type="button" class="ghost" id="imClose">关闭</button>
+    </h3>
+
+    <div id="imStep1">
+      <div class="dropzone" id="imDropzone">
+        <strong>点击选择文件，或把文件拖到这里</strong>
+        <span>支持 Anki <code>.apkg</code>（兼容旧版与 Anki 23.10+ 新版格式）、Anki 导出 <code>.txt / .tsv / .csv</code>、本站分享包 <code>.json / .zip</code></span>
+      </div>
+      <input type="file" id="imFile" accept=".apkg,.txt,.tsv,.csv,.json,.zip" class="hide">
+      <div class="st" id="imStatus" style="margin-top:10px"></div>
+      <div class="st">
+        💡 <b>分享提示：</b>想把你整理好的卡组永久放到博客上分享给他人，可以先在这里导入预览无误后，点横幅上的「导出卡组」，或者在博客仓库运行 <code>node tools/import-anki-deck.mjs 你的卡组.apkg</code> 一键生成静态分享卡组。
+      </div>
+    </div>
+
+    <div id="imStep2" class="hide">
+      <div class="form-grid">
+        <label class="field">
+          <span>卡组名称</span>
+          <input type="text" id="imTitle">
+        </label>
+        <label class="field">
+          <span>卡组 ID（URL 标识，仅字母数字横线）</span>
+          <input type="text" id="imId">
+        </label>
+        <label class="field">
+          <span>作者（可选）</span>
+          <input type="text" id="imAuthor" placeholder="如：WooYun">
+        </label>
+        <label class="field">
+          <span>学习模式</span>
+          <select id="imPolicy">
+            <option value="sm2">长期记忆（经典 SM-2 持续复习）</option>
+            <option value="cram">考前突击（答对 2 次归档）</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>筛选分组依据</span>
+          <select id="imGroupSrc">
+            <option value="deck">按 Anki 子卡组名称</option>
+            <option value="tag">按第一条标签</option>
+            <option value="none">不分组</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>筛选类型依据</span>
+          <select id="imCatSrc">
+            <option value="tag">按第一条标签</option>
+            <option value="notetype">按卡片模板名称</option>
+            <option value="none">不分类</option>
+          </select>
+        </label>
+      </div>
+      <label class="field" style="margin-top:8px">
+        <span>卡组说明（可选）</span>
+        <textarea id="imDesc"></textarea>
+      </label>
+
+      <div id="imTemplatesWrap"></div>
+
+      <h4>预览（前 3 张生成卡片）</h4>
+      <div id="imPreview" class="preview-list"></div>
+
+      <div class="prow" style="justify-content:flex-end;margin-top:14px">
+        <button type="button" class="ghost" id="imBack">重选文件</button>
+        <button type="button" class="btn grn" id="imConfirm">确认导入到本地库</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 存档、学习策略与云同步弹窗 -->
+<div class="modal hide" id="panelModal">
+  <div class="modal-in">
+    <h3>
+      <span>学习存档与设置</span>
+      <button type="button" class="ghost" id="pclose">关闭</button>
+    </h3>
+    <div id="plist"></div>
+    <div class="prow">
+      <input type="text" id="pname" placeholder="新存档名，如：考前第 2 遍">
+      <button type="button" class="ghost" id="pnew">新建</button>
+    </div>
+    <div class="prow">
+      <button type="button" class="ghost" id="prename">重命名当前</button>
+      <button type="button" class="ghost danger" id="pdel">删除当前</button>
+    </div>
+
+    <div class="cloud">
+      <h4>当前卡组复习规则</h4>
+      <div class="form-grid" style="margin-top:4px">
+        <label class="field">
+          <span>调度模式</span>
+          <select id="setPolicy">
+            <option value="sm2">长期记忆（持续间隔复习）</option>
+            <option value="cram">考前突击（累计答对 N 次归档）</option>
+          </select>
+        </label>
+        <label class="field" id="setMasterWrap">
+          <span>答对几次归档「已掌握」</span>
+          <input type="number" id="setMasterReps" min="1" max="10" value="2">
+        </label>
+      </div>
+    </div>
+
+    <div class="cloud">
+      <h4>已掌握卡片管理</h4>
+      <div class="prow" style="margin-top:4px">
+        <button type="button" class="ghost" id="prestore">恢复「已掌握」（0 张）</button>
+      </div>
+      <details id="doneList" style="margin-top:8px">
+        <summary>查看已掌握清单</summary>
+        <div id="doneItems" style="margin-top:8px;max-height:220px;overflow:auto"></div>
+      </details>
+    </div>
+
+    <div class="cloud">
+      <h4>本地进度备份</h4>
+      <div class="prow" style="margin-top:4px">
+        <button type="button" class="ghost" id="pexport">导出全部进度 (.json)</button>
+        <button type="button" class="ghost" id="pimport">导入进度 (.json)</button>
+        <input type="file" id="pfile" accept=".json,application/json" class="hide">
+      </div>
+    </div>
+
+    <div class="cloud">
+      <h4>云同步 · GitHub Gist</h4>
+      <div id="cloudOff">
+        <input id="ctoken" type="password" placeholder="粘贴 GitHub Token（github_pat_… / ghp_…）或同步码（acg1:… / wgs1:…）">
+        <div class="prow" style="margin-top:0"><button type="button" class="ghost" id="cconnect">连接 / 创建</button></div>
+        <div class="st">Token 只存在本机浏览器；建议用 fine-grained token，仅勾选 <b>Gists: Read and write</b>。</div>
+      </div>
+      <div id="cloudOn" class="hide">
+        <div class="st" id="cinfo"></div>
+        <div class="prow">
+          <button type="button" class="ghost" id="cupload">上传到 Gist</button>
+          <button type="button" class="ghost" id="cdownload">从 Gist 下载</button>
+          <button type="button" class="ghost" id="ccode">复制同步码</button>
+          <button type="button" class="ghost danger" id="cdisconnect">断开</button>
+        </div>
+        <div class="st" id="cmsg"></div>
+        <div id="codeBox" class="hide" style="margin-top:8px">
+          <div class="st">📱 手机打开这个链接即可自动配置：</div>
+          <input id="clink" type="text" readonly>
+          <div class="st">或手动粘贴同步码：</div>
+          <input id="ccodeval" type="text" readonly>
+        </div>
+      </div>
+    </div>
+    <div class="st" style="margin-top:12px">
+      每个卡组、每个存档的进度完全独立。本地导入的卡组内容保存在当前浏览器 IndexedDB；云同步仅同步学习进度与统计。
+    </div>
+  </div>
+</div>
+
+<!-- 本轮完成弹窗 -->
+<div class="modal hide" id="doneModal">
+  <div class="modal-in done-in">
+    <h2 id="doneTitle">本次学习完成 🎉</h2>
+    <div class="big" id="doneAcc">100%</div>
+    <p id="doneInfo"></p>
+    <p id="doneNext2"></p>
+    <div class="btns">
+      <button type="button" class="btn blue" id="doneContinue">继续（跳过等待）</button>
+      <button type="button" class="ghost" id="doneReset">重置本存档</button>
+      <button type="button" class="ghost" id="doneClose">先留在这页</button>
+    </div>
+  </div>
+</div>
+
+<!-- 全屏拖拽遮罩 -->
+<div class="drag-overlay hide" id="dragOverlay">
+  <div class="drag-overlay-box">松手导入卡组文件（.apkg / .txt / .json / .zip）</div>
+</div>
+
+<script src="assets/db.js"></script>
+<script src="assets/render.js"></script>
+<script src="assets/anki-import.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

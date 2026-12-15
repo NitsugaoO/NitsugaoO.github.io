@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "decks": [
+    {
+      "id": "wangan",
+      "title": "网络空间安全导论 · 期中记忆卡",
+      "subtitle": "第一至七讲 · 术语 / 清单 / 陷阱辨析 / 押题 / 硬数字",
+      "description": "《网络空间安全导论》期中核心知识点记忆卡，共 121 张，覆盖七讲核心术语、清单要点、判断题陷阱、简答押题与硬数字。",
+      "author": "WooYun",
+      "tags": [
+        "网络空间安全",
+        "期中复习"
+      ],
+      "count": 121,
+      "updatedAt": "2026-11-24",
+      "file": "decks/wangan.json",
+      "defaultMode": "cloze",
+      "studyMode": "cram",
+      "masterReps": 2,
+      "apkg": "decks/wangan.apkg"
+    },
+    {
+      "id": "cet4-flags",
+      "title": "四级红蓝旗单词（带例句）",
+      "subtitle": "319 个核心词汇 · 含音标 / 词性释义 / 中英例句",
+      "description": "大学英语四级红蓝旗核心单词（已补齐 coherent / dispute / valve / bachelor，共 319 词，已适配 Everforest 主题）。",
+      "author": "WooYun",
+      "tags": [
+        "英语",
+        "四级",
+        "词汇"
+      ],
+      "count": 319,
+      "updatedAt": "2026-12-15",
+      "file": "decks/cet4-flags/deck.json",
+      "apkg": "decks/cet4-flags/cet4-flags.apkg",
+      "defaultMode": "qa",
+      "studyMode": "sm2",
+      "masterReps": 2
+    }
+  ]
+}
