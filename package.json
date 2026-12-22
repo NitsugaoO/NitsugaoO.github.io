@@ -34,6 +34,6 @@
     "@fortawesome/fontawesome-free": "7.3.1",
     "gray-matter": "^4.0.3",
     "js-yaml": "^5.5.0",
-    "markdown-it": "^15.0.3"
+    "markdown-it": "^15.1.1"
   }
 }
