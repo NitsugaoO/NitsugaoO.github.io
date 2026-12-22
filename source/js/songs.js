@@ -52,10 +52,6 @@
     return out;
   }
 
-  function lrcToLines(text) {
-    return lrcToPairs(text).map(function (row) { return row.text; });
-  }
-
   function buildCard(song) {
     var card = el('article', 'song-card');
 

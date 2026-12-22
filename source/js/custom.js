@@ -101,21 +101,40 @@
     });
   }
 
-  /* ---- 3. 页脚的二次元动图 ---------------------------------------------- */
+  /* ---- 3. 页脚的二次元动图 + 完整艺术字 Logo --------------------------- */
   /* 图片还没准备好（或路径写错）时自己消失，不会留下一个裂图框。 */
   function addFooterMascot() {
     whenReady('#footer', function (footer) {
-      if (footer.querySelector('.footer-mascot')) return;   // 已处理过
+      if (!footer.querySelector('.footer-mascot')) {
+        var img = document.createElement('img');
+        img.className = 'footer-mascot';
+        img.src = MASCOT_SRC;
+        img.alt = '';
+        img.loading = 'lazy';   /* 动图不跟着首屏一起抢带宽 */
+        img.setAttribute('aria-hidden', 'true');
+        img.addEventListener('error', function () { img.remove(); });
+        footer.appendChild(img);
+      }
 
-      var img = document.createElement('img');
-      img.className = 'footer-mascot';
-      img.src = MASCOT_SRC;
-      img.alt = '';
-      img.loading = 'lazy';   /* 动图不跟着首屏一起抢带宽 */
-      img.setAttribute('aria-hidden', 'true');
-      img.addEventListener('error', function () { img.remove(); });
-
-      footer.appendChild(img);
+      if (!footer.querySelector('.footer-logo-wrap')) {
+        var wrap = document.createElement('div');
+        wrap.className = 'footer-logo-wrap';
+        var link = document.createElement('a');
+        link.href = '/';
+        link.title = '回到首页';
+        var logo = document.createElement('img');
+        logo.className = 'footer-logo no-lightbox';
+        logo.alt = '呜云の博客';
+        logo.loading = 'lazy';
+        logo.src = document.documentElement.getAttribute('data-theme') === 'dark'
+          ? '/img/logo-full-dark.svg'
+          : '/img/logo-full-light.svg';
+        link.appendChild(logo);
+        wrap.appendChild(link);
+        var other = footer.querySelector('.footer-other');
+        if (other && other.parentNode) other.parentNode.insertBefore(wrap, other);
+        else footer.insertBefore(wrap, footer.firstChild);
+      }
     });
   }
 
@@ -288,8 +307,30 @@
       return h || 24;
     }
 
+    /* 歌词播放状态持久化（sessionStorage：同标签页切换/刷新保持连贯，新开标签页随机） */
+    var LYRICS_STORE_KEY = 'wooyun-lyrics-state-v1';
+
+    function loadLyricsState() {
+      try {
+        var raw = window.sessionStorage.getItem(LYRICS_STORE_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function saveLyricsState(patch) {
+      try {
+        window.sessionStorage.setItem(LYRICS_STORE_KEY, JSON.stringify(patch));
+      } catch (e) {}
+    }
+
+    function songKey(song) {
+      return (song && (song.lrc || song.url || song.title)) || '';
+    }
+
     /* ---- 时间轴播放器：无声，但时间是真的 ---------------------------- */
-    function playTimeline(refs, timeline, duration, navRows) {
+    function playTimeline(refs, timeline, duration, navRows, song, initialState) {
       var rows = refs.rows;
       var start = Math.max(0, timeline[0].time - LYRIC_LEAD_IN);   // 跳前奏
       var base = start;      // 时钟基准（秒）
@@ -297,6 +338,29 @@
       var playing = false;
       var timer = null;
       var active = -1;
+      var key = songKey(song);
+
+      /* 若有同首歌的持久化状态，恢复进度与播放/暂停状态 */
+      if (initialState && initialState.key === key) {
+        var savedElapsed = Number(initialState.elapsed);
+        if (isFinite(savedElapsed)) {
+          if (initialState.playing && initialState.savedAt) {
+            savedElapsed += Math.max(0, (Date.now() - Number(initialState.savedAt)) / 1000);
+          }
+          if (savedElapsed >= 0 && savedElapsed < duration) {
+            base = Math.max(start, savedElapsed);
+          }
+        }
+      }
+
+      function persist() {
+        saveLyricsState({
+          key: key,
+          elapsed: elapsed(),
+          playing: playing,
+          savedAt: Date.now()
+        });
+      }
 
       function elapsed() {
         return playing ? base + (window.performance.now() - t0) / 1000 : base;
@@ -338,7 +402,7 @@
         /* 唱完一轮：能随机切歌就切下一首，否则单曲循环 */
         if (t >= duration) {
           if (shufflePool.length > 1) {
-            show(pickRandomIndex(current));
+            show(pickRandomIndex(current), false);
             return;
           }
           seek(start);
@@ -355,6 +419,7 @@
         t0 = window.performance.now();
         active = -1;
         tick();
+        persist();
       }
 
       function setPlayIcon(isPlaying) {
@@ -377,6 +442,7 @@
         setPlayIcon(true);
         timer = window.setInterval(tick, LYRIC_TICK);
         tick();
+        persist();
       }
 
       function pause() {
@@ -385,22 +451,39 @@
         playing = false;
         setPlayIcon(false);
         if (timer) { window.clearInterval(timer); timer = null; }
+        persist();
       }
 
       function onToggleClick() {
         if (playing) { pause(); } else { play(); }
       }
 
+      function onPageLeave() {
+        persist();
+      }
+
       if (refs.toggle) refs.toggle.addEventListener('click', onToggleClick);
       if (navRefs && navRefs.toggle) navRefs.toggle.addEventListener('click', onToggleClick);
+      window.addEventListener('pagehide', onPageLeave);
+      window.addEventListener('beforeunload', onPageLeave);
 
-      seek(start);
-      play();
+      var shouldPlay = !(initialState && initialState.key === key && initialState.playing === false);
+      active = -1;
+      t0 = window.performance.now();
+      tick();
+      if (shouldPlay) {
+        play();
+      } else {
+        setPlayIcon(false);
+        persist();
+      }
 
       return function () {
         playing = false;
         if (timer) { window.clearInterval(timer); timer = null; }
         if (navRefs && navRefs.toggle) navRefs.toggle.removeEventListener('click', onToggleClick);
+        window.removeEventListener('pagehide', onPageLeave);
+        window.removeEventListener('beforeunload', onPageLeave);
       };
     }
 
@@ -411,7 +494,7 @@
     }
 
     /* ---- 把某一首歌渲染进卡片 ---------------------------------------- */
-    function build(song, timeline, translations) {
+    function build(song, timeline, translations, initialState) {
       if (stopPlayer) { stopPlayer(); stopPlayer = null; }
 
       /* 每行：主文 + 可选翻译（按时间戳对齐，四舍五入到 0.1s） */
@@ -489,7 +572,7 @@
           refs.time = time;
         }
 
-        /* 感想：默认折叠，卡片 hover 时展开（Markdown 已在构建时渲染成 HTML） */
+    /* 感想：直接完整显示（样式见 custom.css，Markdown 已在构建时渲染成 HTML） */
         if (song.noteHtml) {
           var note = document.createElement('div');
           note.className = 'lyrics-note';
@@ -540,20 +623,26 @@
       if (timeline) {
         /* 时长：优先用数据里的 duration，否则拿最后一句 + 8 秒收尾 */
         var duration = song.duration || (timeline[timeline.length - 1].time + 8);
-        stopPlayer = playTimeline(refs, timeline, duration, rows);
+        stopPlayer = playTimeline(refs, timeline, duration, rows, song, initialState);
       } else {
         paintStatic(refs);
+        saveLyricsState({ key: songKey(song), elapsed: 0, playing: false, savedAt: Date.now() });
       }
     }
 
     /* ---- 切到第 index 首歌 -------------------------------------------- */
-    function show(index) {
+    function show(index, restoreState) {
       current = index;
       var song = songs[index];
+      var initialState = restoreState ? loadLyricsState() : null;
 
       if (stopPlayer) { stopPlayer(); stopPlayer = null; }
 
-      if (!song.lrc) { build(song, null); return; }
+      if (!restoreState) {
+        saveLyricsState({ key: songKey(song), elapsed: 0, playing: true, savedAt: Date.now() });
+      }
+
+      if (!song.lrc) { build(song, null, null, initialState); return; }
 
       /* 首次进页面不动 DOM：root 里是 widget.yml 的兜底歌词，跟最终结构
          差不多高；整块换成一行「加载歌词…」会让右栏塌下去再长回来
@@ -573,10 +662,10 @@
         .then(function (text) {
           if (token !== current) return;
           var timeline = parseLrc(text);
-          if (!timeline.length) { build(song, null); return; }
+          if (!timeline.length) { build(song, null, null, initialState); return; }
 
           /* 有翻译就一起拉，按时间戳合并成双语行 */
-          if (!song.tlrc) { build(song, timeline); return; }
+          if (!song.tlrc) { build(song, timeline, null, initialState); return; }
 
           window.fetch(song.tlrc)
             .then(function (res) { return res.ok ? res.text() : ''; })
@@ -586,20 +675,34 @@
               parseLrc(transText).forEach(function (row) {
                 map[Math.round(row.time * 10)] = row.text;
               });
-              build(song, timeline, map);
+              build(song, timeline, map, initialState);
             })
             .catch(function () {
-              if (token === current) build(song, timeline);
+              if (token === current) build(song, timeline, null, initialState);
             });
         })
         .catch(function () {
           if (token !== current) return;
           /* 拿不到 LRC 也不要留白：退回纯文本歌词 */
-          build(song, null);
+          build(song, null, null, initialState);
         });
     }
 
-    show(pickRandomIndex(-1));   /* 每次进页面也随机抽一首，避免总是固定第一首 */
+    var saved = loadLyricsState();
+    var restoredIndex = -1;
+    if (saved && saved.key) {
+      for (var sIdx = 0; sIdx < songs.length; sIdx++) {
+        if (songKey(songs[sIdx]) === saved.key) {
+          restoredIndex = sIdx;
+          break;
+        }
+      }
+    }
+    if (restoredIndex >= 0) {
+      show(restoredIndex, true);
+    } else {
+      show(pickRandomIndex(-1), false);
+    }
   }
 
   /* ==========================================================================
@@ -624,8 +727,8 @@
     }
   }
 
-  /* 歌单数据：优先 window.WOOYUN_LYRICS（旧版兼容），否则从 /site.json 读。
-     数据源是 source/_data/lyrics.yml，由 scripts/site-data.js 输出。 */
+  /* 歌单数据：优先 window.WOOYUN_LYRICS（旧版兼容），其次复用首页预取的
+     window.__homeData（避免首页重复请求 /site.json），否则自己 fetch。 */
   function initLyricsCard() {
     var songs = window.WOOYUN_LYRICS;
     if (songs && songs.length) {
@@ -633,8 +736,11 @@
       return;
     }
 
-    window.fetch('/site.json')
-      .then(function (res) { return res.ok ? res.json() : null; })
+    var sitePromise = (window.__homeData && typeof window.__homeData.then === 'function')
+      ? window.__homeData.then(function (result) { return result && result[1]; })
+      : window.fetch('/site.json').then(function (res) { return res.ok ? res.json() : null; });
+
+    sitePromise
       .then(function (data) {
         if (data && data.lyrics && data.lyrics.length) startLyricsCard(data.lyrics);
       })
@@ -698,14 +804,51 @@
     }
   }
 
-  /* ---- 8. 预加载另一套主题壁纸，避免初次切换明暗时卡顿/不同步 --------- */
+  /* ---- 8. 顶栏 & 页脚 Logo 随明暗主题切换 ------------------------------- */
+  function syncNavLogo(theme) {
+    var isDark = (theme || document.documentElement.getAttribute('data-theme')) === 'dark';
+    var navImg = document.querySelector('#nav .site-icon');
+    if (navImg) {
+      var target = isDark ? '/img/logo-dark.svg' : '/img/logo-light.svg';
+      if (navImg.getAttribute('src') !== target) navImg.setAttribute('src', target);
+    }
+    var footImg = document.querySelector('#footer .footer-logo');
+    if (footImg) {
+      var footTarget = isDark ? '/img/logo-full-dark.svg' : '/img/logo-full-light.svg';
+      if (footImg.getAttribute('src') !== footTarget) footImg.setAttribute('src', footTarget);
+    }
+  }
+
+  function initNavLogo() {
+    syncNavLogo();
+    if (window.btf && typeof window.btf.addGlobalFn === 'function') {
+      window.btf.addGlobalFn('themeChange', syncNavLogo, 'nav-logo-theme');
+    }
+    if (window.MutationObserver) {
+      new window.MutationObserver(function () {
+        syncNavLogo();
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    }
+  }
+
+  /* ---- 9. 预加载另一套主题壁纸，避免初次切换明暗时卡顿/不同步 --------- */
   function preloadOppositeWallpaper() {
     var alt = document.documentElement.getAttribute('data-theme') === 'dark'
       ? '/images/wallpaper-light.webp'
       : '/images/wallpaper-dark.webp';
+    var altLogo = document.documentElement.getAttribute('data-theme') === 'dark'
+      ? '/img/logo-light.svg'
+      : '/img/logo-dark.svg';
+    var altFootLogo = document.documentElement.getAttribute('data-theme') === 'dark'
+      ? '/img/logo-full-light.svg'
+      : '/img/logo-full-dark.svg';
     window.setTimeout(function () {
       var img = new window.Image();
       img.src = alt;
+      var logo = new window.Image();
+      logo.src = altLogo;
+      var footLogo = new window.Image();
+      footLogo.src = altFootLogo;
     }, 1200);
   }
 
@@ -717,6 +860,7 @@
     initLyricsCard();
     linkMetaToLibrary();
     linkSiteDataToLibrary();
+    initNavLogo();
     whenReady('#aside-content', placeLyricsCard);
     preloadOppositeWallpaper();
   }

@@ -122,7 +122,7 @@ search:
   path: search.xml
   field: post
   content: true
-  format: html
+  format: striptags   # 纯文本索引，避免把 KaTeX HTML 全塞进 search.xml 膨胀到 4+ MB
   limit: 10000
 
 # Extensions

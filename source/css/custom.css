@@ -200,7 +200,7 @@ html .card-lyrics .lyrics-toggle {
 }
 html .card-lyrics .lyrics-toggle:hover {
   background: var(--ef-green);
-  color: #2d353b;   /* fg_on_green —— 强调色底上的文字 */
+  color: var(--ef-fg-on-green);   /* fg_on_green —— 强调色底上的文字 */
 }
 
 html .card-lyrics .lyrics-progress {
@@ -289,11 +289,62 @@ html #footer .footer-mascot {
   pointer-events: none;   /* 不挡着版权文字被点到 */
 }
 
+/* 页脚整体居中布局：去掉主题 .footer-other 的大 padding，让完整艺术字 Logo 与版权紧密居中 */
+html #footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 156px;
+  padding: 28px 20px 24px;
+}
+html #footer .footer-other {
+  padding: 0;
+  width: auto;
+}
+html #footer .footer-copyright {
+  color: var(--ef-grey1);
+  font-size: .82em;
+  letter-spacing: .04em;
+}
+
+/* 页脚完整艺术字 Logo（含 WOOYUN > BLOG! 标语，明暗自动切换） */
+html #footer .footer-logo-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+}
+html #footer .footer-logo-wrap > a {
+  display: inline-block;
+  line-height: 0;
+}
+html #footer .footer-logo {
+  display: block;
+  height: 76px;
+  max-width: min(340px, 78vw);
+  width: auto;
+  opacity: .96;
+  transition: opacity .2s ease, transform .2s ease;
+}
+html #footer .footer-logo:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+}
+
 /* 窄屏：页脚本来就不高，图缩小并贴左边 */
 @media screen and (max-width: 768px) {
+  html #footer {
+    min-height: 120px;
+    padding: 22px 16px 20px;
+    gap: 10px;
+  }
   html #footer .footer-mascot {
     left: .5rem;
     height: 6.5rem;
+  }
+  html #footer .footer-logo {
+    height: 52px;
   }
 }
 
@@ -433,7 +484,7 @@ html .lib-node:hover {
 /* 当前选中的分类：绿底 + fg_on_green 文字 */
 html .lib-node.is-active {
   background: var(--ef-green);
-  color: #2d353b;
+  color: var(--ef-fg-on-green);
   font-weight: 600;
 }
 
@@ -444,7 +495,7 @@ html .lib-node i {
   color: var(--ef-green);
   font-size: .92em;
 }
-html .lib-node.is-active i { color: #2d353b; }
+html .lib-node.is-active i { color: var(--ef-fg-on-green); }
 
 html .lib-node-name {
   overflow: hidden;
@@ -466,7 +517,7 @@ html .lib-node-count {
 }
 html .lib-node.is-active .lib-node-count {
   background: rgba(45, 53, 59, .2);
-  color: #2d353b;
+  color: var(--ef-fg-on-green);
 }
 
 /* ---- 4.4 文章条目 ---- */
@@ -778,13 +829,13 @@ html .home-intro-btn {
   background: var(--ef-green);
   /* 必须 !important：everforest.css 的 html[data-theme='dark'] a { color: blue }
      特异性比这里高，会把绿底按钮的文字染成蓝色，直接看不见。 */
-  color: #2d353b !important;   /* fg_on_green */
+  color: var(--ef-fg-on-green) !important;   /* fg_on_green */
   font-size: .84em;
   font-weight: 600;
   transition: transform .2s, opacity .2s;
 }
 html .home-intro-btn:hover {
-  color: #2d353b !important;
+  color: var(--ef-fg-on-green) !important;
   transform: translateY(-1px);
   opacity: .92;
 }
@@ -847,13 +898,13 @@ html .home-preview-btn {
   border-radius: 20px;
   background: var(--ef-green);
   /* 同 .home-intro-btn：必须 !important，否则被全局链接色盖成蓝字 */
-  color: #2d353b !important;
+  color: var(--ef-fg-on-green) !important;
   font-size: .86em;
   font-weight: 600;
   transition: transform .2s, opacity .2s;
 }
 html .home-preview-btn:hover {
-  color: #2d353b !important;
+  color: var(--ef-fg-on-green) !important;
   transform: translateX(3px);
   opacity: .92;
 }
@@ -1152,7 +1203,7 @@ html .home-filter:hover {
 html .home-filter.is-active {
   background: var(--ef-green);
   border-color: var(--ef-green);
-  color: #2d353b;
+  color: var(--ef-fg-on-green);
   font-weight: 600;
 }
 
@@ -1236,6 +1287,131 @@ html .feed-body {
 }
 html .feed-body > *:first-child { margin-top: 0; }
 html .feed-body > *:last-child { margin-bottom: 0; }
+html .feed-body blockquote {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--ef-green);
+  border-radius: 0 6px 6px 0;
+  background: var(--ef-bg2);
+  color: var(--ef-grey2);
+}
+html .feed-body blockquote > *:first-child { margin-top: 0; }
+html .feed-body blockquote > *:last-child { margin-bottom: 0; }
+html .feed-body code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--ef-bg2);
+  color: var(--ef-green);
+  font-family: var(--ef-mono, monospace);
+  font-size: .92em;
+}
+html .feed-body pre {
+  margin: 12px 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--ef-bg3);
+  border-radius: 8px;
+  background: var(--ef-bg0);
+  font-family: var(--ef-mono, monospace);
+  font-size: .88em;
+  line-height: 1.55;
+}
+html .feed-body pre code {
+  padding: 0;
+  background: none;
+  color: inherit;
+}
+html .feed-body figure.highlight {
+  margin: 12px 0;
+  overflow: hidden;
+  border: 1px solid var(--ef-bg3);
+  border-radius: 8px;
+  background: var(--hl-bg, var(--ef-bg0));
+  font-family: var(--ef-mono, monospace);
+  font-size: .86em;
+  line-height: 1.55;
+}
+html .feed-body figure.highlight .highlight-tools {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--ef-bg3);
+  background: var(--hltools-bg, var(--ef-bg2));
+  color: var(--hltools-color, var(--ef-grey2));
+  font-size: .86em;
+}
+html .feed-body figure.highlight .highlight-tools .expand {
+  margin-right: 8px;
+  cursor: pointer;
+}
+html .feed-body figure.highlight .highlight-tools .code-lang {
+  font-weight: 700;
+  text-transform: uppercase;
+}
+html .feed-body figure.highlight .highlight-tools .copy-notice {
+  margin-left: auto;
+  margin-right: 8px;
+  font-size: .85em;
+  color: var(--ef-green);
+  opacity: 0;
+  transition: opacity .2s;
+}
+html .feed-body figure.highlight .highlight-tools .copy-button {
+  cursor: pointer;
+  transition: color .2s;
+}
+html .feed-body figure.highlight .highlight-tools .copy-button:hover {
+  color: var(--ef-green);
+}
+html .feed-body figure.highlight table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+}
+html .feed-body figure.highlight td {
+  padding: 0;
+  border: 0;
+  vertical-align: top;
+}
+html .feed-body figure.highlight td.gutter {
+  width: 1%;
+  padding: 10px 8px 10px 10px;
+  color: var(--hlnumber-color, var(--ef-grey0));
+  background: var(--hlnumber-bg, var(--ef-bg0));
+  text-align: right;
+  user-select: none;
+}
+html .feed-body figure.highlight td.code {
+  width: 99%;
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+html .feed-body figure.highlight pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+html .feed-body figure.highlight pre > code {
+  background: none;
+  color: var(--hl-color, var(--ef-fg));
+}
+html .feed-body table:not(.highlight table) {
+  width: 100%;
+  margin: 12px 0;
+  border-collapse: collapse;
+  font-size: .92em;
+}
+html .feed-body table:not(.highlight table) th,
+html .feed-body table:not(.highlight table) td {
+  padding: 6px 10px;
+  border: 1px solid var(--ef-bg3);
+}
+html .feed-body table:not(.highlight table) th {
+  background: var(--ef-bg2);
+}
 /* 混排段落里的单图（不在图片组里的） */
 html .feed-body img {
   width: auto;
@@ -1302,6 +1478,11 @@ html .feed-shuoshuo-comment {
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px dashed var(--ef-bg3);
+}
+html .feed-comment-loading {
+  margin: 0 0 8px;
+  color: var(--ef-grey1);
+  font-size: .82em;
 }
 html .feed-tag {
   padding: 2px 9px;
@@ -1618,7 +1799,7 @@ html .library-fulltext:hover {
 html .library-fulltext.is-active {
   background: var(--ef-green);
   border-color: var(--ef-green);
-  color: #2d353b;
+  color: var(--ef-fg-on-green);
   font-weight: 600;
 }
 
@@ -1893,6 +2074,65 @@ html .ph-imgs--many img { aspect-ratio: 1; }
   html .ph-imgs--many { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* 自由按行排版（.ph-rows）：支持 rows:1,2,3 + ratio:auto|1:1|4:3|3:4|16:9 */
+html .ph-imgs.ph-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+html .feed-body .ph-imgs.ph-rows { gap: 6px; }
+html .ph-row {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+html .feed-body .ph-row { gap: 6px; }
+html .ph-row > a {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+html #article-container .ph-row img,
+html .ph-row img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+html .ph-row--1 {
+  display: flex;
+  justify-content: center;
+}
+html .ph-row--1 > a {
+  width: fit-content;
+  max-width: 100%;
+}
+html #article-container .ph-row--1 img,
+html .ph-row--1 img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 70vh;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+html .feed-body .ph-row--1 img { max-height: 360px; }
+
+/* 等高不裁切模式（ratio:auto）：每张图按真实宽高比分配 flex 宽度 */
+html .ph-row--auto {
+  display: flex;
+  gap: 8px;
+}
+html .feed-body .ph-row--auto { gap: 6px; }
+html #article-container .ph-row--auto img,
+html .ph-row--auto img {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  object-fit: cover;
+}
+
 /* ============================================================================
  * 十二、文章正文里的视频
  * ──────────────────────────────────────────────────────────────────────────
@@ -2056,8 +2296,48 @@ html:root:not([data-theme='dark']) #page-header.not-top-img > #nav {
  * 绝不挤占左侧站点名和右侧菜单。窄屏（≤ 1050px）或空间不足时自动隐藏。
  * ========================================================================= */
 
+/* 顶部 Logo 样式（由 /img/logo-dark.svg & /img/logo-light.svg 提供）
+   固定与主站顶栏相同的一套定位，避免滚动切换 .nav-fixed 时 #blog-info > a:first-child
+   被主题隐藏、或 height/flex/line-height 变化引起上下抖动。 */
 html #nav #blog-info {
-  flex: 0 1 auto;
+  flex: 0 0 auto !important;
+  display: inline-flex;
+  align-items: center;
+  height: 60px;
+  line-height: 1;
+}
+html #page-header.nav-fixed #nav #blog-info {
+  max-width: 32%;
+  flex: 0 1 auto !important;
+}
+/* 首页/列表页没有 .nav-page-title，滚动到 >56px 加了 .nav-fixed 后，
+   主题 `#page-header.nav-fixed #nav #blog-info > a:first-child { display: none }`
+   会把 Logo 整块藏掉（或仅在有 second link 时切成文章标题）。
+   这里强制在只有单链接（非文章页）时始终显示 Logo。 */
+html #page-header.nav-fixed #nav #blog-info > a:first-child:last-child {
+  display: inline-flex !important;
+}
+html #nav #blog-info .nav-site-title {
+  display: inline-flex;
+  align-items: center;
+  height: 60px;
+  line-height: 1;
+}
+html #nav #blog-info .site-icon {
+  display: block;
+  height: 26px;
+  width: auto;
+  margin-right: 0;
+  vertical-align: middle;
+  transition: opacity .2s ease;
+}
+html #nav #blog-info .nav-site-title:hover .site-icon {
+  opacity: .85;
+}
+@media screen and (max-width: 768px) {
+  html #nav #blog-info .site-icon {
+    height: 22px;
+  }
 }
 
 html #nav #menus {
@@ -2078,10 +2358,14 @@ html #nav #nav-lyrics {
   overflow: hidden;
 }
 
-/* 独立页面或文章页下拉固定顶栏时（.nav-fixed #blog-info 会切到“文章标题 + 返回首页”，
-   空间可能变窄），让 #blog-info 最多占一定比例，不至于和中间歌词互相顶死 */
-html #page-header.nav-fixed #nav #blog-info {
-  max-width: 32%;
+/* 独立页面或文章页下拉固定顶栏时，固定 #nav 高度与 top，避免滚动切换时产生位移或闪动。 */
+html #page-header > #nav,
+html #page-header.nav-fixed > #nav {
+  height: 60px;
+  top: 0;
+}
+html #page-header.nav-fixed:not(.fixed) > #nav {
+  top: -60px;
 }
 
 html #nav #nav-lyrics .nav-lyrics-toggle,
@@ -2195,5 +2479,23 @@ html .feed-kind,
 html .feed-tag,
 html .feed-comment-btn {
   transition: background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html #page-header > #nav,
+  html #web_bg:before,
+  html .cardHover,
+  html #aside-content .card-widget,
+  html .home-side .card-widget,
+  html .home-board,
+  html .home-pins .home-item,
+  html .feed-item,
+  html .home-filter,
+  html .feed-kind,
+  html .feed-tag,
+  html .feed-comment-btn,
+  html .card-lyrics .lyrics-track {
+    transition: none !important;
+  }
 }
 

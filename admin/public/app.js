@@ -1,7 +1,7 @@
 /* ============================================================================
  * 本地管理页（无框架，原生 DOM）
  * ----------------------------------------------------------------------------
- * 视图：文章 / 说说 / 友链 / 关于 / 公告
+ * 视图：文章 / 说说 / 歌曲 / 图片 / 友链 / 关于 / 公告 / 字体
  * 数据全部通过 /api/* 读写，保存后提示「已保存」；
  * 「发布」= git add -A + commit + push（会自动触发两个平台部署）。
  * ========================================================================= */
@@ -10,16 +10,28 @@
   'use strict';
 
   var state = {
-    data: null,          /* 全部内容（/api/state） */
+    data: null,           /* 全部内容（/api/state） */
     view: 'posts',
-    current: null,       /* 当前编辑的文章文件名 */
-    currentDraft: false, /* 当前编辑的是不是 _drafts 里的草稿 */
+    current: null,        /* 当前编辑的文章文件名 */
+    currentDraft: false,  /* 当前编辑的是不是 _drafts 里的草稿 */
     dirty: false,
-    saveHandler: null,   /* 当前视图的保存函数，顶栏「保存」调用它 */
-    git: null            /* 工作区/推送状态，用来区分「已保存未发布」 */
+    saveHandler: null,    /* 当前视图的保存函数，顶栏「保存」调用它 */
+    git: null,            /* 工作区/推送状态，用来区分「已保存未发布」 */
+    badges: { images: null, fonts: null },
+    postListScroll: 0,    /* 切视图 / 重绘时保持左列表滚动位置 */
+    postFilter: 'all',
+    postKeyword: '',
+    metaCollapsed: false  /* front-matter 是否折叠 */
   };
 
-  /* 视图可以直接用 /?view=shuoshuo 打开，切换时同步到地址栏（刷新不丢） */
+  /* 尝试恢复 front-matter 折叠偏好（默认收起，首屏直接能看到正文编辑器） */
+  try {
+    var savedMeta = localStorage.getItem('admin-meta-collapsed');
+    state.metaCollapsed = savedMeta === null ? true : savedMeta === '1';
+  } catch (e) {
+    state.metaCollapsed = true;
+  }
+
   var VIEWS = ['posts', 'shuoshuo', 'lyrics', 'images', 'link', 'about', 'site', 'fonts'];
   var bootParams = new URLSearchParams(window.location.search);
   var initialView = bootParams.get('view');
@@ -33,9 +45,9 @@
     if (state.view === 'posts' && state.current) params.set('file', state.current);
     if (state.view === 'posts' && state.currentDraft) params.set('draft', '1');
     var keep = new URLSearchParams(window.location.search);
-    if (keep.get('preview') === '1') params.set('preview', '1');   /* 保留预览开关 */
+    if (keep.get('preview') === '1') params.set('preview', '1');
     if (keep.get('fullscreen') === '1') params.set('fullscreen', '1');
-    if (keep.get('q')) params.set('q', keep.get('q'));             /* 保留歌曲搜索词 */
+    if (keep.get('q')) params.set('q', keep.get('q'));
     var qs = params.toString();
     window.history.replaceState(null, '', '/' + (qs ? '?' + qs : ''));
   }
@@ -43,6 +55,87 @@
   var app = document.getElementById('app');
   var statusEl = document.getElementById('status');
   var toastEl = document.getElementById('toast');
+  var themeBtn = document.getElementById('btn-theme');
+  var sitesBtn = document.getElementById('btn-sites');
+  var sitesMenu = document.getElementById('sites-menu');
+
+  /* ---- 轻量 SVG 图标 ----------------------------------------------------- */
+
+  var ICONS = {
+    sun: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>',
+    moon: '<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 9.8A5.5 5.5 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7z"/></svg>',
+    close: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    up: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg>',
+    down: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>',
+    trash: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.8a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8V4M4.5 4l.6 9.2a.8.8 0 0 0 .8.8h4.2a.8.8 0 0 0 .8-.8L11.5 4"/></svg>',
+    image: '<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.8" width="12" height="10.4" rx="1.6"/><circle cx="5.6" cy="6.2" r="1.1"/><path d="M2.5 11.4l3.2-3 2.6 2.5 2.2-2 3 2.7"/></svg>'
+  };
+
+  function iconEl(name) {
+    var span = document.createElement('span');
+    span.innerHTML = ICONS[name] || '';
+    return span.firstChild || document.createTextNode('');
+  }
+
+  /* ---- 主题切换（对齐主站 Everforest 暗 / 亮） --------------------------- */
+
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('admin-theme', theme); } catch (e) {}
+    if (themeBtn) {
+      themeBtn.innerHTML = theme === 'dark' ? ICONS.sun : ICONS.moon;
+      themeBtn.title = theme === 'dark' ? '切到亮色模式' : '切到暗色模式';
+    }
+  }
+
+  applyTheme(currentTheme());
+  if (themeBtn) {
+    themeBtn.addEventListener('click', function () {
+      applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+    });
+  }
+
+  /* ---- 顶栏「站点」下拉菜单 ---------------------------------------------- */
+
+  function closeSitesMenu() {
+    if (!sitesMenu || sitesMenu.hidden) return;
+    sitesMenu.hidden = true;
+    sitesBtn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('click', onSitesOutsideClick, true);
+    document.removeEventListener('keydown', onSitesKey);
+  }
+
+  function onSitesOutsideClick(e) {
+    if (sitesMenu.contains(e.target) || sitesBtn.contains(e.target)) return;
+    closeSitesMenu();
+  }
+
+  function onSitesKey(e) {
+    if (e.key === 'Escape') closeSitesMenu();
+  }
+
+  if (sitesBtn && sitesMenu) {
+    sitesBtn.addEventListener('click', function () {
+      var opening = sitesMenu.hidden;
+      sitesMenu.hidden = !opening;
+      sitesBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+      if (opening) {
+        document.addEventListener('click', onSitesOutsideClick, true);
+        document.addEventListener('keydown', onSitesKey);
+      } else {
+        closeSitesMenu();
+      }
+    });
+    sitesMenu.addEventListener('click', function (e) {
+      if (e.target.closest('a.menu-item') || e.target.closest('button.menu-item')) {
+        closeSitesMenu();
+      }
+    });
+  }
 
   /* ---- 通用 -------------------------------------------------------------- */
 
@@ -54,7 +147,6 @@
       body: options.body ? JSON.stringify(options.body) : undefined
     }).then(function (res) {
       return res.json().then(function (data) {
-        /* 失败返回是 { ok:false, step, output }（没有 error 字段），别把 stderr 丢掉 */
         if (!res.ok) {
           throw new Error(data.error || (data.step ? data.step + '：' + (data.output || '') : 'HTTP ' + res.status));
         }
@@ -80,13 +172,168 @@
     }, isError ? 6000 : 2600);
   }
 
+  /* ---- 自定义弹窗（替代原生 prompt / confirm） --------------------------- */
+
+  function openModal(opts) {
+    return new Promise(function (resolve) {
+      var backdrop = el('div', 'modal-backdrop');
+      var dialog = el('div', 'modal');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.appendChild(el('h3', 'modal-title', opts.title || '确认'));
+
+      if (opts.message) {
+        dialog.appendChild(el('p', 'modal-desc', opts.message));
+      }
+
+      if (opts.files && opts.files.length) {
+        var fileList = el('ul', 'modal-files');
+        opts.files.forEach(function (f) {
+          fileList.appendChild(el('li', null, f));
+        });
+        dialog.appendChild(fileList);
+      }
+
+      var input = null;
+      if (opts.input) {
+        input = el('input', 'modal-input');
+        input.type = 'text';
+        input.value = opts.defaultValue || '';
+        input.placeholder = opts.placeholder || '';
+        dialog.appendChild(input);
+      }
+
+      var actions = el('div', 'modal-actions');
+      var cancelBtn = el('button', 'btn', opts.cancelText || '取消');
+      cancelBtn.type = 'button';
+      var okBtn = el('button', 'btn ' + (opts.danger ? 'danger' : 'primary'), opts.okText || '确定');
+      okBtn.type = 'button';
+      actions.appendChild(cancelBtn);
+      actions.appendChild(okBtn);
+      dialog.appendChild(actions);
+      backdrop.appendChild(dialog);
+      document.body.appendChild(backdrop);
+
+      function close(result) {
+        document.removeEventListener('keydown', onKey, true);
+        backdrop.remove();
+        resolve(result);
+      }
+
+      function submit() {
+        if (input) {
+          var val = input.value;
+          if (opts.required && !val.trim()) {
+            input.focus();
+            return;
+          }
+          close(val);
+        } else {
+          close(true);
+        }
+      }
+
+      function onKey(e) {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          close(input ? null : false);
+        } else if (e.key === 'Enter' && !e.isComposing) {
+          if (input || document.activeElement === okBtn || document.activeElement === document.body) {
+            e.preventDefault();
+            submit();
+          }
+        }
+      }
+
+      cancelBtn.addEventListener('click', function () { close(input ? null : false); });
+      okBtn.addEventListener('click', submit);
+      backdrop.addEventListener('click', function (e) {
+        if (e.target === backdrop) close(input ? null : false);
+      });
+      document.addEventListener('keydown', onKey, true);
+
+      if (input) {
+        input.focus();
+        input.select();
+      } else {
+        okBtn.focus();
+      }
+    });
+  }
+
+  function uiConfirm(message, opts) {
+    opts = opts || {};
+    return openModal({
+      title: opts.title || '请确认',
+      message: message,
+      okText: opts.okText || '确定',
+      cancelText: opts.cancelText || '取消',
+      danger: !!opts.danger
+    });
+  }
+
+  function uiPrompt(message, defaultValue, opts) {
+    opts = opts || {};
+    return openModal({
+      title: opts.title || '输入',
+      message: message,
+      input: true,
+      defaultValue: defaultValue || '',
+      placeholder: opts.placeholder || '',
+      okText: opts.okText || '确定',
+      cancelText: opts.cancelText || '取消',
+      required: !!opts.required,
+      files: opts.files
+    });
+  }
+
+  /* ---- 顶栏导航徽章（草稿数 / 未引用图 / 缺字数） ------------------------ */
+
+  function setBadge(name, count, tone, title) {
+    var node = document.querySelector('[data-badge="' + name + '"]');
+    if (!node) return;
+    if (count > 0) {
+      node.textContent = count > 99 ? '99+' : String(count);
+      node.className = 'nav-badge is-show is-' + (tone || 'muted');
+      node.title = title || '';
+    } else {
+      node.textContent = '';
+      node.className = 'nav-badge';
+      node.title = '';
+    }
+  }
+
+  function updateNavBadges() {
+    var posts = (state.data && state.data.posts) || [];
+    var draftCount = posts.filter(function (p) { return p.status === 'draft'; }).length;
+    setBadge('posts', draftCount, 'warn', draftCount + ' 篇草稿');
+    setBadge('images', state.badges.images || 0, 'danger', (state.badges.images || 0) + ' 张未引用图片');
+    setBadge('fonts', state.badges.fonts || 0, 'warn', (state.badges.fonts || 0) + ' 个缺字');
+  }
+
+  function refreshBadges() {
+    api('/api/images').then(function (data) {
+      var list = data.images || [];
+      state.badges.images = list.filter(function (img) {
+        return !img.refs || !img.refs.length;
+      }).length;
+      updateNavBadges();
+    }).catch(function () {});
+
+    api('/api/fonts/status').then(function (data) {
+      state.badges.fonts = (data.chars && data.chars.missingCount) || 0;
+      updateNavBadges();
+    }).catch(function () {});
+  }
+
+  /* ---- 脏状态与 Git 状态 ------------------------------------------------ */
+
   function setDirty(value) {
     state.dirty = !!value;
     if (state.dirty && !state.git) refreshGit();
     updateStatusUI();
   }
 
-  /* 拉一次 git 状态：工作区有没有未提交的文件、本地有没有没推送的提交 */
   function refreshGit() {
     return api('/api/git-status')
       .then(function (git) {
@@ -94,10 +341,9 @@
         updateStatusUI();
         return git;
       })
-      .catch(function () { /* 拿不到就保持旧状态 */ });
+      .catch(function () {});
   }
 
-  /* 顶栏状态：未保存 > 已保存未发布 > 已同步 */
   function updateStatusUI() {
     var git = state.git || { unpublished: false, ahead: 0, fileCount: 0 };
     var saveBtn = document.getElementById('btn-save');
@@ -111,18 +357,20 @@
     pubBtn.disabled = dirty;
 
     if (dirty) {
-      statusEl.textContent = '有未保存的改动';
+      statusEl.textContent = '有未保存改动';
       statusEl.className = 'status is-dirty';
     } else if (git.unpublished) {
       var bits = [];
-      if (git.fileCount) bits.push(git.fileCount + ' 个文件');
-      if (git.ahead) bits.push(git.ahead + ' 个提交');
-      statusEl.textContent = '已保存 · 未发布' + (bits.length ? '（' + bits.join('、') + '）' : '');
+      if (git.fileCount) bits.push(git.fileCount + ' 文件');
+      if (git.ahead) bits.push(git.ahead + ' 提交');
+      statusEl.textContent = '未发布 · ' + (bits.join(' / ') || '有改动');
       statusEl.className = 'status is-unpublished';
     } else {
       statusEl.textContent = '已同步';
       statusEl.className = 'status is-synced';
     }
+    statusEl.style.cursor = git.unpublished ? 'pointer' : 'default';
+    renderStatusFiles();
   }
 
   /* ---- 点击顶栏状态：列出未发布的文件 ---------------------------------- */
@@ -194,16 +442,13 @@
 
   statusEl.addEventListener('click', toggleStatusPopover);
 
-  /* 状态刷新时，如果弹层开着就同步内容 */
-  var originalUpdateStatusUI = updateStatusUI;
-  updateStatusUI = function () {
-    originalUpdateStatusUI();
-    renderStatusFiles();
-    statusEl.style.cursor = (state.git && state.git.unpublished) ? 'pointer' : 'default';
-  };
-
   function confirmLeave() {
-    return !state.dirty || window.confirm('当前修改还没保存，确定离开吗？');
+    if (!state.dirty) return Promise.resolve(true);
+    return uiConfirm('当前修改还没保存，确定离开吗？', {
+      title: '有未保存的改动',
+      okText: '放弃并离开',
+      danger: true
+    });
   }
 
   function parseList(value) {
@@ -217,8 +462,19 @@
     return Array.isArray(value) ? value.join(', ') : (value || '');
   }
 
-  /* 图片字段的实时预览：输入框里改路径，旁边立刻显示图；
-     图片不存在时用 .is-broken 半透明提示，不弹错。 */
+  function countWords(text) {
+    var clean = String(text || '').replace(/\s+/g, '');
+    return clean.length;
+  }
+
+  /* 居中壳容器（说说 / 歌曲 / 图片 / 友链 / 关于 / 公告 / 字体） */
+  function makeShell(wide) {
+    var shell = el('div', 'page-shell' + (wide ? ' is-wide' : ''));
+    app.appendChild(shell);
+    return shell;
+  }
+
+  /* 图片字段的实时预览 */
   function makeImagePreview(getSrc) {
     var img = el('img', 'img-preview');
     img.alt = '';
@@ -240,7 +496,6 @@
       }
     }
 
-    /* 点缩略图看大图（外部 URL 也支持） */
     img.addEventListener('click', function () {
       var src = img.getAttribute('src');
       if (src) openLightbox(src);
@@ -250,11 +505,11 @@
     return { el: img, sync: sync };
   }
 
-  /* 把输入框里的外部图片下载到 source/img/，并把值换成 /img/... */
   function localizeImage(input, preview, btn) {
     var url = input.value.trim();
     if (!/^https?:\/\//i.test(url)) return toast('先填一个 http(s) 图片地址', true);
 
+    var oldText = btn.textContent;
     btn.disabled = true;
     btn.textContent = '下载中…';
     api('/api/download-image', { method: 'POST', body: { url: url } })
@@ -268,7 +523,7 @@
       .catch(function (err) { toast('下载失败：' + err.message, true); })
       .then(function () {
         btn.disabled = false;
-        btn.textContent = '下载到本地';
+        btn.textContent = oldText;
       });
   }
 
@@ -285,7 +540,6 @@
     var bar = el('div', 'lightbox-bar');
     bar.appendChild(el('span', 'lightbox-path', src));
 
-    /* 站内图片才能用系统查看器打开（外部 URL 交给浏览器） */
     if (/^\/(images|img)\//.test(src)) {
       var openBtn = el('button', 'btn small', '用系统查看器打开');
       openBtn.type = 'button';
@@ -329,7 +583,6 @@
   function renderPosts() {
     var posts = (state.data.posts || []).slice().sort(postSort);
 
-    /* 当前文章用 file + currentDraft 两个字段定位（_posts / _drafts 可能同名） */
     var exists = posts.some(function (p) {
       return p.file === state.current && (p.status === 'draft') === !!state.currentDraft;
     });
@@ -345,37 +598,39 @@
     app.innerHTML = '';
     var wrap = el('div', 'posts-wrap');
 
-    /* --- 左列表 --- */
+    /* --- 左列表（固定高度独立滚动） --- */
     var aside = el('aside', 'post-list');
     var head = el('div', 'list-head');
     head.appendChild(el('h2', null, '文章 / 笔记'));
 
+    var headActions = el('div', 'head-actions');
     var addPost = el('button', 'btn small', '+ 文章');
     addPost.type = 'button';
     addPost.addEventListener('click', function () { createPost(false); });
-    head.appendChild(addPost);
+    headActions.appendChild(addPost);
 
     var addDraft = el('button', 'btn small', '+ 草稿');
     addDraft.type = 'button';
     addDraft.addEventListener('click', function () { createPost(true); });
-    head.appendChild(addDraft);
-
+    headActions.appendChild(addDraft);
+    head.appendChild(headActions);
     aside.appendChild(head);
 
     var search = el('input', 'search');
     search.type = 'search';
+    search.value = state.postKeyword || '';
     search.placeholder = '搜索标题、分类、标签…';
     aside.appendChild(search);
 
-    /* 状态筛选：全部 / 已发布 / 草稿 */
     var filterBar = el('div', 'status-filter');
-    var filter = 'all';
-    [['all', '全部'], ['published', '已发布'], ['draft', '草稿']].forEach(function (pair) {
-      var chip = el('button', 'status-chip' + (pair[0] === 'all' ? ' is-active' : ''), pair[1]);
+    var pubCount = posts.filter(function (p) { return p.status !== 'draft'; }).length;
+    var draftCount = posts.length - pubCount;
+    [['all', '全部 ' + posts.length], ['published', '已发布 ' + pubCount], ['draft', '草稿 ' + draftCount]].forEach(function (pair) {
+      var chip = el('button', 'status-chip' + (state.postFilter === pair[0] ? ' is-active' : ''), pair[1]);
       chip.type = 'button';
       chip.dataset.filter = pair[0];
       chip.addEventListener('click', function () {
-        filter = pair[0];
+        state.postFilter = pair[0];
         Array.prototype.forEach.call(filterBar.children, function (node) {
           node.classList.toggle('is-active', node === chip);
         });
@@ -386,18 +641,27 @@
     aside.appendChild(filterBar);
 
     var listBox = el('div', 'list-items');
+    listBox.addEventListener('scroll', function () {
+      state.postListScroll = listBox.scrollTop;
+    });
     aside.appendChild(listBox);
 
     function paintList(keyword) {
       var kw = String(keyword || '').toLowerCase();
+      state.postKeyword = keyword || '';
       listBox.innerHTML = '';
-      posts.filter(function (post) {
-        if (filter !== 'all' && post.status !== filter) return false;
+      var matched = posts.filter(function (post) {
+        if (state.postFilter !== 'all' && post.status !== state.postFilter) return false;
         if (!kw) return true;
         var fm = post.fm;
         var hay = [fm.title, joinList(fm.categories), joinList(fm.tags), fm.description].join(' ');
         return hay.toLowerCase().indexOf(kw) !== -1;
-      }).forEach(function (post) {
+      });
+      if (!matched.length) {
+        listBox.appendChild(el('p', 'empty', '没有匹配的文章'));
+        return;
+      }
+      matched.forEach(function (post) {
         var isDraft = post.status === 'draft';
         var btn = el('button', 'list-item');
         btn.type = 'button';
@@ -406,29 +670,37 @@
         }
 
         var line = el('span', 'list-title');
-        line.appendChild(el('i', isDraft ? 'post-status draft' : 'post-status published',
-          isDraft ? '草稿' : '已发布'));
-        if (post.fm.top) line.appendChild(el('i', 'pin', '置顶'));
-        if (post.fm.type === 'note') line.appendChild(el('i', 'note', '笔记'));
-        line.appendChild(document.createTextNode(post.fm.title || post.file));
+        line.appendChild(el('span', 'status-dot ' + (isDraft ? 'draft' : 'published')));
+        if (isDraft) line.appendChild(el('i', 'mini-tag draft', '草稿'));
+        if (post.fm.top) line.appendChild(el('i', 'mini-tag pin', '置顶'));
+        if (post.fm.type === 'note') line.appendChild(el('i', 'mini-tag note', '笔记'));
+        line.appendChild(el('span', 'list-title-text', post.fm.title || post.file));
         btn.appendChild(line);
+
+        var shortDate = String(post.fm.date || '').slice(0, 10);
+        var words = countWords(post.body);
         btn.appendChild(el('span', 'list-meta',
-          [post.fm.date || '', joinList(post.fm.categories)].filter(Boolean).join(' · ')));
+          [shortDate, joinList(post.fm.categories), words ? words + ' 字' : ''].filter(Boolean).join(' · ')));
 
         btn.addEventListener('click', function () {
-          if (!confirmLeave()) return;
-          state.current = post.file;
-          state.currentDraft = isDraft;
-          paintList(search.value);
-          renderEditor();
-          syncViewUrl();
+          if (post.file === state.current && isDraft === !!state.currentDraft) return;
+          confirmLeave().then(function (ok) {
+            if (!ok) return;
+            setDirty(false);
+            state.current = post.file;
+            state.currentDraft = isDraft;
+            paintList(search.value);
+            renderEditor();
+            syncViewUrl();
+          });
         });
         listBox.appendChild(btn);
       });
     }
 
     search.addEventListener('input', function () { paintList(search.value); });
-    paintList('');
+    paintList(state.postKeyword);
+    listBox.scrollTop = state.postListScroll;
 
     var editor = el('section', 'editor');
     wrap.appendChild(aside);
@@ -458,54 +730,46 @@
     var head = el('div', 'editor-head');
     var titleBox = el('div', 'editor-title');
     var headline = el('div', 'editor-headline');
-    headline.appendChild(el('h2', null, fm.title || post.file));
+    var h2 = el('h2', null, fm.title || post.file);
+    headline.appendChild(h2);
     headline.appendChild(el('span', 'status-badge ' + (isDraft ? 'draft' : 'published'),
       isDraft ? '草稿' : '已发布'));
     titleBox.appendChild(headline);
-    /* 时间单独一行，标题再长也不会把右边按钮挤到第二行 */
     titleBox.appendChild(el('span', 'editor-meta',
       '创建 ' + (fm.date || '未知') + ' · 更新 ' + (post.updated || fm.date || '未知')));
     head.appendChild(titleBox);
 
     var tools = el('div', 'editor-tools');
 
-    var codeBtn = el('button', 'btn', 'VSCode');
+    var codeBtn = el('button', 'btn small', 'VSCode');
     codeBtn.type = 'button';
     codeBtn.title = '在 VSCode 中打开这个文件';
     codeBtn.addEventListener('click', function () { openInVSCode(post); });
     tools.appendChild(codeBtn);
 
-    /* 重命名文件：注意文章的对外 URL 由文件名（slug）决定，改名后旧链接会 404 */
-    var renameBtn = el('button', 'btn', '重命名');
+    var renameBtn = el('button', 'btn small', '重命名');
     renameBtn.type = 'button';
     renameBtn.title = '改 .md 文件名；文章 URL 会跟着变，旧链接会 404';
     renameBtn.addEventListener('click', function () { renamePostFile(post); });
     tools.appendChild(renameBtn);
 
-    var previewBtn = el('button', 'btn', '预览文章');
-    previewBtn.type = 'button';
-    previewBtn.title = '全屏查看：左边原文，右边渲染效果';
-    previewBtn.addEventListener('click', function () { enterFullscreenPreview(); });
-    tools.appendChild(previewBtn);
-
-    var siteBtn = el('button', 'btn', '站点预览');
+    var siteBtn = el('button', 'btn small', '站点预览');
     siteBtn.type = 'button';
     siteBtn.title = '打开本地 hexo server 上这篇文章的页面';
     siteBtn.addEventListener('click', function () { openSitePreview(); });
     tools.appendChild(siteBtn);
 
-    /* 保存统一走顶栏：这里只登记当前视图的保存动作 */
     state.saveHandler = function () { saveCurrentPost(container, post); };
 
     if (isDraft) {
-      var publishBtn = el('button', 'btn primary', '转为已发布');
+      var publishBtn = el('button', 'btn small primary', '转为已发布');
       publishBtn.type = 'button';
       publishBtn.title = '把文件从 _drafts 移到 _posts';
       publishBtn.addEventListener('click', function () { publishDraft(post); });
       tools.appendChild(publishBtn);
     }
 
-    var delBtn = el('button', 'btn danger', '删除');
+    var delBtn = el('button', 'btn small danger', '删除');
     delBtn.type = 'button';
     delBtn.addEventListener('click', function () { removePost(post); });
     tools.appendChild(delBtn);
@@ -513,19 +777,29 @@
     head.appendChild(tools);
     container.appendChild(head);
 
-    /* 表单 */
-    var grid = el('div', 'form-grid');
+    /* 可折叠 Front-matter 面板 */
+    var metaBox = el('div', 'meta-box' + (state.metaCollapsed ? ' is-collapsed' : ''));
+    var metaToggle = el('button', 'meta-toggle');
+    metaToggle.type = 'button';
+    var metaSummary = el('span', 'meta-summary');
+    var metaLabel = el('span', 'meta-toggle-label', state.metaCollapsed ? '展开元信息 ▾' : '收起元信息 ▴');
+    metaToggle.appendChild(el('span', 'meta-toggle-label', '元信息'));
+    metaToggle.appendChild(metaSummary);
+    metaToggle.appendChild(metaLabel);
+    metaBox.appendChild(metaToggle);
 
-    function field(label, input, hint) {
-      var box = el('label', 'field');
+    var grid = el('div', 'form-grid');
+    metaBox.appendChild(grid);
+    container.appendChild(metaBox);
+
+    function field(label, input, hint, extraClass) {
+      var box = el('label', 'field' + (extraClass ? ' ' + extraClass : ''));
       box.appendChild(el('span', 'field-label', label));
       box.appendChild(input);
       if (hint) box.appendChild(el('span', 'field-hint', hint));
       return box;
     }
 
-    /* 分类 / 标签：逗号分隔输入 + 现有值候选（点 chip 直接追加）。
-       候选从所有文章汇总，避免「数学分析」和「数学分析 」被当成两个分类。 */
     function suggestField(label, value, fieldKey, hint) {
       var box = el('div', 'field');
       box.appendChild(el('span', 'field-label', label));
@@ -533,7 +807,7 @@
       var input = el('input');
       input.type = 'text';
       input.value = joinList(value);
-      input.addEventListener('input', function () { setDirty(true); });
+      input.addEventListener('input', function () { setDirty(true); syncMetaSummary(); });
       box.appendChild(input);
 
       var seen = {};
@@ -558,6 +832,7 @@
             if (list.indexOf(name) === -1) list.push(name);
             input.value = list.join(', ');
             setDirty(true);
+            syncMetaSummary();
             input.focus();
           });
           chips.appendChild(chip);
@@ -572,21 +847,25 @@
     var titleInput = el('input');
     titleInput.type = 'text';
     titleInput.value = fm.title || '';
-    titleInput.addEventListener('input', function () { setDirty(true); });
+    titleInput.addEventListener('input', function () {
+      h2.textContent = titleInput.value.trim() || post.file;
+      setDirty(true);
+      syncMetaSummary();
+    });
     grid.appendChild(field('标题', titleInput));
 
     var dateInput = el('input');
     dateInput.type = 'text';
     dateInput.value = fm.date || '';
     dateInput.placeholder = 'YYYY-MM-DD HH:mm:ss';
-    dateInput.addEventListener('input', function () { setDirty(true); });
+    dateInput.addEventListener('input', function () { setDirty(true); syncMetaSummary(); });
     grid.appendChild(field('日期', dateInput));
 
     var descInput = el('textarea');
     descInput.rows = 2;
     descInput.value = fm.description || '';
     descInput.addEventListener('input', function () { setDirty(true); });
-    grid.appendChild(field('简介', descInput, '首页卡片和文章头部的描述'));
+    grid.appendChild(field('简介', descInput, '首页卡片和文章头部的描述', 'is-span2'));
 
     var cats = suggestField('分类', fm.categories, 'categories', '多个用逗号分隔，如：数学分析, 第一章');
     var catsInput = cats.input;
@@ -604,13 +883,34 @@
       if ((fm.type || '') === pair[0]) opt.selected = true;
       typeSelect.appendChild(opt);
     });
-    typeSelect.addEventListener('change', function () { setDirty(true); });
     grid.appendChild(field('类型', typeSelect));
+
+    var checks = el('div', 'field checks');
+    checks.appendChild(el('span', 'field-label', '选项'));
+    var checkRow = el('div', 'check-row');
+
+    function checkbox(name, label, checked) {
+      var lab = el('label', 'check');
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !!checked;
+      cb.dataset.field = name;
+      cb.addEventListener('change', function () { setDirty(true); syncMetaSummary(); });
+      lab.appendChild(cb);
+      lab.appendChild(document.createTextNode(label));
+      checkRow.appendChild(lab);
+      return cb;
+    }
+
+    var topCb = checkbox('top', '置顶', fm.top);
+    var katexCb = checkbox('katex', '数学公式', fm.katex);
+    var topImgCb = checkbox('top_img', '文章横幅', fm.top_img === true);
+    checks.appendChild(checkRow);
+    grid.appendChild(checks);
 
     var coverInput = el('input');
     coverInput.type = 'text';
     coverInput.value = fm.cover || '';
-    /* 封面是 front-matter，不经过 Markdown 渲染，所以这里必须是站点绝对路径 */
     coverInput.placeholder = '/images/xxx.png';
     var coverPreview = makeImagePreview(function () { return coverInput.value; });
     coverInput.addEventListener('input', function () {
@@ -627,64 +927,124 @@
     });
     coverRow.appendChild(coverLocalBtn);
 
-    var coverField = el('div', 'field');
+    var coverField = el('div', 'field is-span2');
     coverField.appendChild(el('span', 'field-label', '封面'));
     coverField.appendChild(coverRow);
     coverField.appendChild(coverPreview.el);
-    coverField.appendChild(el('span', 'field-hint', '可选，首页卡片缩略图；外部地址可以点「下载到本地」'));
+    coverField.appendChild(el('span', 'field-hint', 'front-matter 必须写绝对路径 /images/xxx；外部地址可点「下载到本地」'));
     grid.appendChild(coverField);
 
-    /* 笔记专用字段：普通文章留空即可，保存时会被去掉 */
+    /* 笔记专用字段：仅当类型为笔记或原本有值时显示，不挤占普通文章空间 */
     var courseInput = el('input');
     courseInput.type = 'text';
     courseInput.value = fm.course || '';
     courseInput.placeholder = '如：工科数学分析（上）';
     courseInput.addEventListener('input', function () { setDirty(true); });
-    grid.appendChild(field('课程', courseInput, '笔记专用，普通文章留空'));
+    var courseField = field('课程（笔记）', courseInput, '保存时留空会自动去掉');
+    grid.appendChild(courseField);
 
     var sourceInput = el('textarea');
     sourceInput.rows = 2;
     sourceInput.value = fm.source || '';
     sourceInput.placeholder = '课件 / 教材章节页';
     sourceInput.addEventListener('input', function () { setDirty(true); });
-    grid.appendChild(field('来源', sourceInput, '笔记专用，普通文章留空'));
+    var sourceField = field('来源（笔记）', sourceInput, '保存时留空会自动去掉');
+    grid.appendChild(sourceField);
 
-    var checks = el('div', 'field checks');
-    checks.appendChild(el('span', 'field-label', '选项'));
-
-    function checkbox(name, label, checked) {
-      var lab = el('label', 'check');
-      var cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = !!checked;
-      cb.dataset.field = name;
-      cb.addEventListener('change', function () { setDirty(true); });
-      lab.appendChild(cb);
-      lab.appendChild(document.createTextNode(' ' + label));
-      checks.appendChild(lab);
-      return cb;
+    function syncNoteFields() {
+      var show = typeSelect.value === 'note' || !!courseInput.value.trim() || !!sourceInput.value.trim();
+      courseField.classList.toggle('is-hidden', !show);
+      sourceField.classList.toggle('is-hidden', !show);
     }
+    typeSelect.addEventListener('change', function () {
+      syncNoteFields();
+      syncMetaSummary();
+      setDirty(true);
+    });
+    syncNoteFields();
 
-    var topCb = checkbox('top', '置顶', fm.top);
-    var katexCb = checkbox('katex', '数学公式', fm.katex);
-    var topImgCb = checkbox('top_img', '文章横幅', fm.top_img === true);
-    grid.appendChild(checks);
+    function syncMetaSummary() {
+      var parts = [];
+      parts.push(typeSelect.value === 'note' ? '笔记' : '文章');
+      if (dateInput.value.trim()) parts.push(dateInput.value.trim().slice(0, 10));
+      if (catsInput.value.trim()) parts.push('分类：' + catsInput.value.trim());
+      if (tagsInput.value.trim()) parts.push('标签：' + tagsInput.value.trim());
+      if (topCb.checked) parts.push('置顶');
+      if (katexCb.checked) parts.push('KaTeX');
+      metaSummary.textContent = parts.join(' · ');
+    }
+    syncMetaSummary();
 
-    container.appendChild(grid);
+    metaToggle.addEventListener('click', function () {
+      state.metaCollapsed = !state.metaCollapsed;
+      metaBox.classList.toggle('is-collapsed', state.metaCollapsed);
+      metaLabel.textContent = state.metaCollapsed ? '展开元信息 ▾' : '收起元信息 ▴';
+      try { localStorage.setItem('admin-meta-collapsed', state.metaCollapsed ? '1' : '0'); } catch (e) {}
+    });
 
-    /* 正文 + 预览 */
+    /* 文章内嵌图库面板（从工具条点「插入图片」展开） */
+    var editorPicker = el('div', 'thumb-picker editor-picker');
+    editorPicker.style.display = 'none';
+
+    /* 标题行 */
     var bodyWrap = el('div', 'body-wrap');
+    var bodyBar = el('div', 'editor-bar');
+    var barLeft = el('div', 'editor-bar-left');
+    var barRight = el('div', 'editor-bar-right');
+
+    var insertImgBtn = el('button', 'btn small ghost', '');
+    insertImgBtn.type = 'button';
+    insertImgBtn.appendChild(iconEl('image'));
+    insertImgBtn.appendChild(document.createTextNode('插入图片'));
+    insertImgBtn.title = '从图库选择图片并插到正文光标处';
+    barLeft.appendChild(insertImgBtn);
+
+    var arrangePostBtn = el('button', 'btn small ghost', '排图器');
+    arrangePostBtn.type = 'button';
+    arrangePostBtn.title = '把选中（或光标所在）连续图片块用可视化排图器重新排序/分排';
+    barLeft.appendChild(arrangePostBtn);
+
+    var insertLinkBtn = el('button', 'btn small ghost', '链接');
+    insertLinkBtn.type = 'button';
+    insertLinkBtn.title = '在光标处插入 Markdown 链接';
+    barLeft.appendChild(insertLinkBtn);
+
+    var insertCodeBtn = el('button', 'btn small ghost', '代码块');
+    insertCodeBtn.type = 'button';
+    insertCodeBtn.title = '在光标处插入代码块';
+    barLeft.appendChild(insertCodeBtn);
+
+    var wordCountEl = el('span', 'word-count');
+    barRight.appendChild(wordCountEl);
+
+    var splitBtn = el('button', 'btn small', '分屏预览');
+    splitBtn.type = 'button';
+    splitBtn.title = '在编辑器右侧实时预览 Markdown';
+    barRight.appendChild(splitBtn);
+
+    var fullBtn = el('button', 'btn small', '全屏预览');
+    fullBtn.type = 'button';
+    fullBtn.title = '全屏查看：左边原文，右边渲染效果（Esc 退出）';
+    barRight.appendChild(fullBtn);
+
+    bodyBar.appendChild(barLeft);
+    bodyBar.appendChild(barRight);
+
     var bodyFlex = el('div', 'body-flex');
     var bodyArea = el('textarea', 'body');
     bodyArea.value = post.body || '';
     bodyArea.spellcheck = false;
-    bodyArea.addEventListener('input', function () { setDirty(true); });
     bodyFlex.appendChild(bodyArea);
 
     var preview = el('div', 'preview');
     bodyFlex.appendChild(preview);
 
-    /* 全屏预览的头部：文章信息 + 退出 */
+    function syncWordCount() {
+      wordCountEl.textContent = countWords(bodyArea.value) + ' 字';
+    }
+    syncWordCount();
+
+    /* 全屏预览的头部 */
     var fullHead = el('div', 'fullscreen-head');
     var fullInfo = el('div', 'fullscreen-info');
     var fullTitle = el('h2', 'fullscreen-title', fm.title || post.file);
@@ -702,44 +1062,50 @@
     fullHead.appendChild(exitBtn);
 
     bodyWrap.appendChild(fullHead);
+    bodyWrap.appendChild(editorPicker);
+    bodyWrap.appendChild(bodyBar);
     bodyWrap.appendChild(bodyFlex);
     container.appendChild(bodyWrap);
 
-    /* 预览文章：全屏、左边原文右边渲染，顶部带文章信息 */
-    function enterFullscreenPreview() {
-      if (!preview.classList.contains('is-open')) {
-        api('/api/preview', { method: 'POST', body: { text: bodyArea.value } })
-          .then(function (result) {
-            preview.innerHTML = result.html;
-            preview.classList.add('is-open');
-            bodyArea.classList.add('is-half');
-          })
-          .catch(function (err) { toast('预览失败：' + err.message, true); });
-      }
-
-      fullTitle.textContent = titleInput.value.trim() || fm.title || post.file;
-      fullMeta.textContent = '创建 ' + (dateInput.value || '未知') +
-        ' · 更新 ' + (post.updated || dateInput.value || '未知');
-      bodyWrap.classList.add('is-fullscreen');
+    /* 工具条快捷插入 */
+    function insertSnippet(text, selectOffset, selectLen) {
+      var start = typeof bodyArea.selectionStart === 'number' ? bodyArea.selectionStart : bodyArea.value.length;
+      var end = typeof bodyArea.selectionEnd === 'number' ? bodyArea.selectionEnd : start;
+      bodyArea.value = bodyArea.value.slice(0, start) + text + bodyArea.value.slice(end);
+      bodyArea.selectionStart = start + (selectOffset || text.length);
+      bodyArea.selectionEnd = start + (selectOffset || text.length) + (selectLen || 0);
+      bodyArea.dispatchEvent(new Event('input'));
+      bodyArea.focus();
     }
 
-    function exitFullscreen() {
-      bodyWrap.classList.remove('is-fullscreen');
-      preview.classList.remove('is-open');
-      bodyArea.classList.remove('is-half');
-    }
-
-    var previewTimer = null;
-    function togglePreview() {
-      if (preview.classList.contains('is-open')) {
-        preview.classList.remove('is-open');
-        bodyArea.classList.remove('is-half');
+    insertImgBtn.addEventListener('click', function () {
+      var opened = editorPicker.style.display !== 'none';
+      if (opened) {
+        editorPicker.style.display = 'none';
+        insertImgBtn.classList.remove('is-active');
         return;
       }
-      preview.classList.add('is-open');
-      bodyArea.classList.add('is-half');
-      refreshPreview();
-    }
+      editorPicker.style.display = '';
+      insertImgBtn.classList.add('is-active');
+      if (!editorPicker.dataset.ready) {
+        editorPicker.dataset.ready = '1';
+        buildImagePicker(editorPicker, bodyArea);
+      }
+    });
+
+    arrangePostBtn.addEventListener('click', function () {
+      openPostGroupArranger(bodyArea);
+    });
+
+    insertLinkBtn.addEventListener('click', function () {
+      insertSnippet('[链接文本](https://)', 1, 4);
+    });
+    insertCodeBtn.addEventListener('click', function () {
+      insertSnippet('\n```\n\n```\n', 5, 0);
+    });
+
+    /* 分屏预览 & 全屏预览 */
+    var previewTimer = null;
 
     function refreshPreview() {
       api('/api/preview', { method: 'POST', body: { text: bodyArea.value } })
@@ -747,13 +1113,43 @@
         .catch(function (err) { preview.textContent = '预览失败：' + err.message; });
     }
 
+    function setPreviewOpen(open) {
+      preview.classList.toggle('is-open', open);
+      bodyArea.classList.toggle('is-half', open);
+      splitBtn.classList.toggle('is-active', open && !bodyWrap.classList.contains('is-fullscreen'));
+      splitBtn.textContent = open && !bodyWrap.classList.contains('is-fullscreen') ? '收起预览' : '分屏预览';
+      if (open) refreshPreview();
+    }
+
+    function togglePreview() {
+      setPreviewOpen(!preview.classList.contains('is-open'));
+    }
+
+    function enterFullscreenPreview() {
+      fullTitle.textContent = titleInput.value.trim() || fm.title || post.file;
+      fullMeta.textContent = '创建 ' + (dateInput.value || '未知') +
+        ' · 更新 ' + (post.updated || dateInput.value || '未知');
+      bodyWrap.classList.add('is-fullscreen');
+      setPreviewOpen(true);
+    }
+
+    function exitFullscreen() {
+      bodyWrap.classList.remove('is-fullscreen');
+      setPreviewOpen(false);
+    }
+
+    splitBtn.addEventListener('click', togglePreview);
+    fullBtn.addEventListener('click', enterFullscreenPreview);
+
     bodyArea.addEventListener('input', function () {
+      setDirty(true);
+      syncWordCount();
       if (!preview.classList.contains('is-open')) return;
       window.clearTimeout(previewTimer);
-      previewTimer = window.setTimeout(refreshPreview, 500);
+      previewTimer = window.setTimeout(refreshPreview, 420);
     });
 
-    /* 保存 */
+    /* 保存采集 */
     container._collect = function () {
       var next = Object.assign({}, fm);
       next.title = titleInput.value.trim();
@@ -769,7 +1165,6 @@
       next.course = courseInput.value.trim();
       next.source = sourceInput.value.trim();
 
-      /* 空字段写回时去掉，保持 md 干净 */
       ['cover', 'type', 'course', 'source'].forEach(function (key) {
         if (!next[key]) delete next[key];
       });
@@ -779,7 +1174,6 @@
       return { fm: next, body: bodyArea.value };
     };
 
-    /* 地址栏带 ?preview=1 / ?fullscreen=1 时直接进全屏预览 */
     var bootParams2 = new URLSearchParams(window.location.search);
     if (bootParams2.get('preview') === '1' || bootParams2.get('fullscreen') === '1') {
       enterFullscreenPreview();
@@ -795,27 +1189,30 @@
     if (!container._collect) return;
     var payload = container._collect();
     api(postApiPath(post), { method: 'PUT', body: payload })
-      .then(function () {
-        return reload();
-      })
-      .then(function () {
-        toast('已保存');
-      })
+      .then(function () { return reload(); })
+      .then(function () { toast('已保存'); })
       .catch(function (err) { toast('保存失败：' + err.message, true); });
   }
 
   function createPost(draft) {
-    var title = window.prompt(draft ? '新草稿标题（存到 _drafts）' : '新文章标题（存到 _posts）');
-    if (!title) return;
-    if (!confirmLeave()) return;
-    api('/api/posts', { method: 'POST', body: { title: title, draft: draft } })
-      .then(function (created) {
-        state.current = created.file;
-        state.currentDraft = created.status === 'draft';
-        return reload();
-      })
-      .then(function () { toast(draft ? '已新建草稿' : '已新建文章'); })
-      .catch(function (err) { toast('新建失败：' + err.message, true); });
+    confirmLeave().then(function (ok) {
+      if (!ok) return;
+      uiPrompt(
+        draft ? '新文件将保存到 source/_drafts/' : '新文件将保存到 source/_posts/',
+        '',
+        { title: draft ? '新建草稿' : '新建文章', placeholder: '输入标题…', okText: '创建', required: true }
+      ).then(function (title) {
+        if (!title || !title.trim()) return;
+        return api('/api/posts', { method: 'POST', body: { title: title.trim(), draft: draft } })
+          .then(function (created) {
+            state.current = created.file;
+            state.currentDraft = created.status === 'draft';
+            return reload();
+          })
+          .then(function () { toast(draft ? '已新建草稿' : '已新建文章'); })
+          .catch(function (err) { toast('新建失败：' + err.message, true); });
+      });
+    });
   }
 
   function openInVSCode(post) {
@@ -828,81 +1225,90 @@
   }
 
   function publishDraft(post) {
-    if (!window.confirm('把《' + (post.fm.title || post.file) + '》转为已发布？\n文件会从 _drafts 移到 _posts。')) return;
-    api('/api/posts/' + encodeURIComponent(post.file) + '/publish', { method: 'POST' })
-      .then(function (result) {
-        state.current = result.file;
-        state.currentDraft = false;
-        setDirty(false);
-        return reload();
-      })
-      .then(function () { toast('已转为已发布'); })
-      .catch(function (err) { toast('发布失败：' + err.message, true); });
+    uiConfirm(
+      '把《' + (post.fm.title || post.file) + '》从 _drafts 移到 _posts？',
+      { title: '转为已发布', okText: '发布' }
+    ).then(function (ok) {
+      if (!ok) return;
+      api('/api/posts/' + encodeURIComponent(post.file) + '/publish', { method: 'POST' })
+        .then(function (result) {
+          state.current = result.file;
+          state.currentDraft = false;
+          setDirty(false);
+          return reload();
+        })
+        .then(function () { toast('已转为已发布'); })
+        .catch(function (err) { toast('发布失败：' + err.message, true); });
+    });
   }
 
-  /* 重命名文章文件。URL 是 hexo 的 :year/:month/:day/:title/，:title 取 slug，
-     而 slug 默认就是文件名 —— 所以改名 = 改 URL。这里会把引用旧路径的地方
-     扫出来提示（不自动改，避免误伤正文）。 */
   function renamePostFile(post) {
-    if (state.dirty && !window.confirm('有未保存的改动，重命名后它们会丢失。继续？')) return;
-    var current = post.file.replace(/\.md$/i, '');
-    var next = window.prompt(
-      '新文件名（.md 可省略）\n注意：文章 URL 由文件名决定，改名后旧链接会 404',
-      current
-    );
-    if (next === null) return;
-    next = String(next).trim();
-    if (!next || next === current) return;
+    var proceed = state.dirty
+      ? uiConfirm('有未保存的改动，重命名后它们会丢失。继续？', { title: '重命名确认', okText: '继续重命名', danger: true })
+      : Promise.resolve(true);
 
-    api(postApiPath(post) + '/rename', { method: 'POST', body: { name: next } })
-      .then(function (data) {
-        state.current = data.file;
-        state.currentDraft = data.status === 'draft';
-        setDirty(false);
-        return reload().then(function () { return data; });
-      })
-      .then(function (data) {
-        var msg = '已重命名为 ' + data.file;
-        msg += data.keptUrl
-          ? '（front-matter 里有 slug，URL 没变）'
-          : '，URL 已跟着变';
-        if (data.refs && data.refs.length) {
-          msg += '；发现 ' + data.refs.length + ' 处引用旧路径';
-          console.log('引用了旧文件名的地方：', data.refs);
-        }
-        toast(msg);
-      })
-      .catch(function (err) { toast('重命名失败：' + err.message, true); });
+    proceed.then(function (ok) {
+      if (!ok) return;
+      var current = post.file.replace(/\.md$/i, '');
+      return uiPrompt(
+        '新文件名（.md 可省略）。注意：文章 URL 由文件名决定，改名后旧链接会 404。',
+        current,
+        { title: '重命名文件', okText: '重命名', required: true }
+      ).then(function (next) {
+        if (next === null) return;
+        next = String(next).trim();
+        if (!next || next === current) return;
+
+        return api(postApiPath(post) + '/rename', { method: 'POST', body: { name: next } })
+          .then(function (data) {
+            state.current = data.file;
+            state.currentDraft = data.status === 'draft';
+            setDirty(false);
+            return reload().then(function () { return data; });
+          })
+          .then(function (data) {
+            var msg = '已重命名为 ' + data.file;
+            msg += data.keptUrl
+              ? '（front-matter 里有 slug，URL 没变）'
+              : '，URL 已跟着变';
+            if (data.refs && data.refs.length) {
+              msg += '；发现 ' + data.refs.length + ' 处引用旧路径';
+              console.log('引用了旧文件名的地方：', data.refs);
+            }
+            toast(msg);
+          })
+          .catch(function (err) { toast('重命名失败：' + err.message, true); });
+      });
+    });
   }
 
   function removePost(post) {
-    if (!window.confirm('把《' + (post.fm.title || post.file) + '》移入回收站？')) return;
-    api(postApiPath(post), { method: 'DELETE' })
-      .then(function () {
-        state.current = null;
-        setDirty(false);
-        return reload();
-      })
-      .then(function () { toast('已移入回收站'); })
-      .catch(function (err) { toast('删除失败：' + err.message, true); });
+    uiConfirm(
+      '把《' + (post.fm.title || post.file) + '》移入 Windows 回收站？',
+      { title: '删除文章', okText: '移入回收站', danger: true }
+    ).then(function (ok) {
+      if (!ok) return;
+      api(postApiPath(post), { method: 'DELETE' })
+        .then(function () {
+          state.current = null;
+          setDirty(false);
+          return reload();
+        })
+        .then(function () { toast('已移入回收站'); })
+        .catch(function (err) { toast('删除失败：' + err.message, true); });
+    });
   }
 
   /* ---- 说说 -------------------------------------------------------------- */
 
-  /* 说说插图用的图片列表：整个视图拉一次，切卡片不重复请求 */
   var shuoshuoImageCache = null;
 
-  /* /images/x.jpg → /images/thumbs/x.webp（列表缩略图，不存在时 onerror 回退原图） */
   function thumbUrl(sitePath) {
     return String(sitePath)
       .replace(/^\/images\//, '/images/thumbs/')
       .replace(/\.[^.\/]+$/, '.webp');
   }
 
-  /* 在光标处插入图片引用。
-     换行规则（不然图片不会成组，也就没有并排）：
-       · 光标前最后一行已经是图片行 → 只留一个换行，继续同一组（连点两张就并排）；
-       · 否则前后各留一个空行，让这一组独立成一个段落。 */
   function insertImageRef(textarea, sitePath) {
     var snippet = imageMarkdown(sitePath);
     var start = typeof textarea.selectionStart === 'number'
@@ -927,12 +1333,357 @@
     textarea.value = before + snippet + after;
     var pos = before.length + snippet.length - (afterRaw.trim() ? 2 : 0);
     textarea.selectionStart = textarea.selectionEnd = pos;
-    /* 让卡片上那个 input 监听器跑起来：更新 item.content + 标脏 */
     textarea.dispatchEvent(new Event('input'));
     textarea.focus();
   }
 
-  /* 内嵌图库面板：搜索 + 引用状态筛选 + 缩略图网格，点一下就插一行引用 */
+  function countImageRefs(text) {
+    var matches = String(text || '').match(/!\[[^\]]*\]\([^)]+\)/g);
+    return matches ? matches.length : 0;
+  }
+
+  /* ---- 轻巧版可视化排图器（拖拽排序 + 按行分排 + 比例 + 焦点） ----------- */
+
+  var IMG_LINE_RE = /^[ \t]*!\[([^\]]*)\]\(\s*([^\s)]+)(?:\s+["']([^"']*)["'])?\s*\)[ \t]*$/;
+  var LAYOUT_CMT_RE = /^[ \t]*<!--\s*layout:\s*([^>]+?)\s*-->[ \t]*$/i;
+
+  function parseImgMeta(altRaw, titleRaw) {
+    var alt = String(altRaw || '');
+    var focus = 'center';
+    var t = String(titleRaw || '').trim().toLowerCase();
+    if (t === 'top' || t === 'bottom' || t === 'center') focus = t;
+    var am = /\s*\[focus:\s*(top|center|bottom)\s*\]\s*/i.exec(alt);
+    if (am) {
+      focus = am[1].toLowerCase();
+      alt = alt.replace(am[0], ' ').trim();
+    }
+    return { alt: alt, focus: focus };
+  }
+
+  function formatImgLine(item) {
+    var titlePart = item.focus && item.focus !== 'center' ? ' "' + item.focus + '"' : '';
+    return '![' + (item.alt || '') + '](' + item.src + titlePart + ')';
+  }
+
+  function parseLayoutToRows(rawLayout, total) {
+    var text = String(rawLayout || '').trim();
+    var ratio = 'auto';
+    var rows = null;
+
+    var rm = /\bratio\s*[:=]\s*([a-z0-9:/]+)/i.exec(text);
+    if (rm) ratio = rm[1].toLowerCase().replace(':', '/');
+
+    var rowm = /\brows?\s*[:=]\s*([\d,]+)/i.exec(text);
+    if (rowm) {
+      rows = rowm[1].split(',').map(function (n) { return parseInt(n, 10); }).filter(function (n) { return n > 0; });
+    } else if (/^\d+(,\d+)+$/.test(text)) {
+      rows = text.split(',').map(function (n) { return parseInt(n, 10); }).filter(function (n) { return n > 0; });
+    } else if (text === 'grid2') {
+      ratio = '4/3';
+    } else if (text === 'grid3') {
+      ratio = '1/1';
+    } else if (text === 'grid4') {
+      ratio = '1/1';
+    }
+
+    if (!rows || !rows.length) {
+      rows = [];
+      if (total === 1) rows = [1];
+      else if (total === 2) rows = [2];
+      else if (total === 3) rows = [3];
+      else if (total === 4) rows = [2, 2];
+      else {
+        var left = total;
+        while (left > 0) {
+          var take = left === 4 ? 2 : Math.min(3, left);
+          rows.push(take);
+          left -= take;
+        }
+      }
+    }
+    return { rows: rows, ratio: ratio };
+  }
+
+  function normalizeSrcForPreview(src) {
+    return String(src || '').replace(/^\.\.\//, '/');
+  }
+
+  function openImageArranger(textarea, initialLayout, onApply) {
+    var lines = String(textarea.value || '').split('\n');
+    var items = [];
+    var slots = [];
+
+    lines.forEach(function (line, idx) {
+      var m = IMG_LINE_RE.exec(line);
+      if (m) {
+        var meta = parseImgMeta(m[1], m[3]);
+        items.push({ src: m[2], alt: meta.alt, focus: meta.focus });
+        slots.push(idx);
+      }
+    });
+
+    if (!items.length) {
+      return toast('当前内容里还没有图片行 ![...](...)', true);
+    }
+
+    var parsed = parseLayoutToRows(initialLayout, items.length);
+    var ratio = parsed.ratio || 'auto';
+    var rowGroups = [];
+    var cur = 0;
+    parsed.rows.forEach(function (cnt) {
+      if (cur >= items.length) return;
+      rowGroups.push(items.slice(cur, cur + cnt));
+      cur += cnt;
+    });
+    if (cur < items.length) {
+      rowGroups.push(items.slice(cur));
+    }
+
+    var backdrop = el('div', 'modal-backdrop');
+    var dialog = el('div', 'modal modal-wide arranger');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+
+    var head = el('div', 'arranger-head');
+    head.appendChild(el('h3', 'modal-title', '自由排图器（' + items.length + ' 张）'));
+    var ratioSel = document.createElement('select');
+    ratioSel.className = 'shuoshuo-layout';
+    [['auto', '比例：自适应不裁切'], ['1/1', '比例：1:1 正方'], ['4/3', '比例：4:3 横图'],
+      ['3/4', '比例：3:4 竖图'], ['16/9', '比例：16:9 宽屏'], ['3/2', '比例：3:2']].forEach(function (pair) {
+      var opt = document.createElement('option');
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      ratioSel.appendChild(opt);
+    });
+    ratioSel.value = ['auto', '1/1', '4/3', '3/4', '16/9', '3/2'].indexOf(ratio) !== -1 ? ratio : 'auto';
+    ratioSel.addEventListener('change', function () {
+      ratio = ratioSel.value;
+      paint();
+    });
+    head.appendChild(ratioSel);
+
+    var addRowBtn = el('button', 'btn small', '+ 新空行');
+    addRowBtn.type = 'button';
+    addRowBtn.addEventListener('click', function () {
+      rowGroups.push([]);
+      paint();
+    });
+    head.appendChild(addRowBtn);
+    dialog.appendChild(head);
+
+    dialog.appendChild(el('p', 'arranger-tip', '拖拉图片可在同一行内调序，或直接拖进其他行；点图左下角按钮切换裁剪焦点（上 / 中 / 下）。'));
+
+    var rowsBox = el('div', 'arranger-rows');
+    dialog.appendChild(rowsBox);
+
+    var dslPreview = el('div', 'arranger-dsl');
+    dialog.appendChild(dslPreview);
+
+    var dragPayload = null;
+
+    function buildDsl() {
+      var nonEmpty = rowGroups.filter(function (g) { return g.length > 0; });
+      var counts = nonEmpty.map(function (g) { return g.length; }).join(',');
+      return 'rows:' + counts + ' ratio:' + ratio;
+    }
+
+    function moveItem(fromR, fromI, toR, toI) {
+      if (fromR === toR && fromI === toI) return;
+      var moved = rowGroups[fromR].splice(fromI, 1)[0];
+      if (!moved) return;
+      if (fromR === toR && fromI < toI) toI--;
+      if (toI < 0 || toI > rowGroups[toR].length) rowGroups[toR].push(moved);
+      else rowGroups[toR].splice(toI, 0, moved);
+      paint();
+    }
+
+    function paint() {
+      rowsBox.innerHTML = '';
+      rowGroups.forEach(function (group, rIdx) {
+        var rowEl = el('div', 'arranger-row');
+        var rowHead = el('div', 'arranger-row-head');
+        rowHead.appendChild(el('span', 'arranger-row-label', '第 ' + (rIdx + 1) + ' 行（' + group.length + ' 张）'));
+        if (rowGroups.length > 1 && group.length === 0) {
+          var rmRow = el('button', 'btn small ghost danger', '移除空行');
+          rmRow.type = 'button';
+          rmRow.addEventListener('click', function () {
+            rowGroups.splice(rIdx, 1);
+            paint();
+          });
+          rowHead.appendChild(rmRow);
+        }
+        rowEl.appendChild(rowHead);
+
+        var track = el('div', 'arranger-track');
+        track.addEventListener('dragover', function (e) {
+          e.preventDefault();
+          track.classList.add('is-over');
+        });
+        track.addEventListener('dragleave', function () { track.classList.remove('is-over'); });
+        track.addEventListener('drop', function (e) {
+          e.preventDefault();
+          track.classList.remove('is-over');
+          if (!dragPayload) return;
+          moveItem(dragPayload.r, dragPayload.i, rIdx, group.length);
+          dragPayload = null;
+        });
+
+        if (!group.length) {
+          track.appendChild(el('span', 'arranger-empty', '把图片拖到这里'));
+        }
+
+        group.forEach(function (img, iIdx) {
+          var card = el('div', 'arranger-card');
+          card.draggable = true;
+          card.addEventListener('dragstart', function (e) {
+            dragPayload = { r: rIdx, i: iIdx };
+            card.classList.add('is-dragging');
+            e.dataTransfer.effectAllowed = 'move';
+          });
+          card.addEventListener('dragend', function () {
+            card.classList.remove('is-dragging');
+            dragPayload = null;
+          });
+          card.addEventListener('dragover', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            card.classList.add('is-over');
+          });
+          card.addEventListener('dragleave', function () { card.classList.remove('is-over'); });
+          card.addEventListener('drop', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            card.classList.remove('is-over');
+            if (!dragPayload) return;
+            moveItem(dragPayload.r, dragPayload.i, rIdx, iIdx);
+            dragPayload = null;
+          });
+
+          var previewImg = el('img');
+          var abs = normalizeSrcForPreview(img.src);
+          previewImg.src = thumbUrl(abs);
+          previewImg.addEventListener('error', function onErr() {
+            previewImg.removeEventListener('error', onErr);
+            previewImg.src = abs;
+          });
+          previewImg.style.objectPosition = img.focus || 'center';
+          previewImg.style.aspectRatio = ratio === 'auto' ? '4 / 3' : ratio.replace('/', ' / ');
+          card.appendChild(previewImg);
+
+          var focusBtn = el('button', 'arranger-focus', img.focus === 'top' ? '上' : (img.focus === 'bottom' ? '下' : '中'));
+          focusBtn.type = 'button';
+          focusBtn.title = '切换裁剪焦点（上 / 中 / 下）';
+          focusBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var next = img.focus === 'center' ? 'top' : (img.focus === 'top' ? 'bottom' : 'center');
+            img.focus = next;
+            paint();
+          });
+          card.appendChild(focusBtn);
+          track.appendChild(card);
+        });
+
+        rowEl.appendChild(track);
+        rowsBox.appendChild(rowEl);
+      });
+
+      dslPreview.textContent = 'layout: ' + buildDsl();
+    }
+
+    paint();
+
+    var actions = el('div', 'modal-actions');
+    var resetBtn = el('button', 'btn ghost', '恢复自动');
+    resetBtn.type = 'button';
+    var cancelBtn = el('button', 'btn', '取消');
+    cancelBtn.type = 'button';
+    var okBtn = el('button', 'btn primary', '应用排版');
+    okBtn.type = 'button';
+    actions.appendChild(resetBtn);
+    actions.appendChild(cancelBtn);
+    actions.appendChild(okBtn);
+    dialog.appendChild(actions);
+    backdrop.appendChild(dialog);
+    document.body.appendChild(backdrop);
+
+    function close() {
+      document.removeEventListener('keydown', onKey, true);
+      backdrop.remove();
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    cancelBtn.addEventListener('click', close);
+    backdrop.addEventListener('click', function (e) { if (e.target === backdrop) close(); });
+
+    resetBtn.addEventListener('click', function () {
+      var flat = [];
+      rowGroups.forEach(function (g) { g.forEach(function (it) { flat.push(it); }); });
+      var nextLines = lines.slice();
+      slots.forEach(function (lineIdx, i) { nextLines[lineIdx] = formatImgLine(flat[i]); });
+      onApply({ text: nextLines.join('\n'), layout: '' });
+      close();
+    });
+
+    okBtn.addEventListener('click', function () {
+      var flat = [];
+      rowGroups.forEach(function (g) { g.forEach(function (it) { flat.push(it); }); });
+      var nextLines = lines.slice();
+      /* 把重新排好序的图片写回原本的位置（如果原本分散，按连续顺序写回） */
+      slots.forEach(function (lineIdx, i) {
+        nextLines[lineIdx] = formatImgLine(flat[i]);
+      });
+      onApply({ text: nextLines.join('\n'), layout: buildDsl() });
+      close();
+    });
+  }
+
+  /* 文章编辑器的排图器：把光标所在（或第一组）连续图片块切出来编辑，并插入/更新 <!-- layout: ... --> */
+  function openPostGroupArranger(textarea) {
+    var lines = String(textarea.value || '').split('\n');
+    var cursorPos = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : 0;
+    var cursorLine = textarea.value.slice(0, cursorPos).split('\n').length - 1;
+
+    var groups = [];
+    var start = -1;
+    var end = -1;
+    lines.forEach(function (line, idx) {
+      if (IMG_LINE_RE.test(line)) {
+        if (start === -1) start = idx;
+        end = idx;
+      } else if (start !== -1) {
+        groups.push({ start: start, end: end });
+        start = -1;
+      }
+    });
+    if (start !== -1) groups.push({ start: start, end: end });
+
+    if (!groups.length) return toast('正文里还没有可排版的图片行 ![...](...)', true);
+
+    var target = groups.filter(function (g) { return cursorLine >= g.start - 1 && cursorLine <= g.end + 1; })[0] || groups[0];
+    var commentLine = -1;
+    var existingLayout = '';
+    if (target.start > 0) {
+      var cm = LAYOUT_CMT_RE.exec(lines[target.start - 1]);
+      if (cm) {
+        commentLine = target.start - 1;
+        existingLayout = cm[1].trim();
+      }
+    }
+
+    var fakeArea = { value: lines.slice(target.start, target.end + 1).join('\n') };
+    openImageArranger(fakeArea, existingLayout, function (res) {
+      var replaceStart = commentLine >= 0 ? commentLine : target.start;
+      var blockLines = res.text.split('\n');
+      if (res.layout) blockLines.unshift('<!-- layout: ' + res.layout + ' -->');
+      lines.splice.apply(lines, [replaceStart, target.end - replaceStart + 1].concat(blockLines));
+      textarea.value = lines.join('\n');
+      textarea.dispatchEvent(new Event('input'));
+      toast(res.layout ? '已应用图片排版' : '已恢复自动排版');
+    });
+  }
+
   function buildImagePicker(box, textarea) {
     box.innerHTML = '';
 
@@ -952,8 +1703,7 @@
     bar.appendChild(search);
 
     var chips = el('div', 'thumb-picker-chips');
-    var chipDefs = [['all', '全部'], ['used', '已引用'], ['unused', '未引用']];
-    chipDefs.forEach(function (pair) {
+    [['all', '全部'], ['used', '已引用'], ['unused', '未引用']].forEach(function (pair) {
       var chip = el('button', 'status-chip' + (pair[0] === 'all' ? ' is-active' : ''), pair[1]);
       chip.type = 'button';
       chip.addEventListener('click', function () {
@@ -987,7 +1737,7 @@
         + (image.mtime ? '?v=' + encodeURIComponent(image.mtime) : '');
       thumb.addEventListener('error', function onError() {
         thumb.removeEventListener('error', onError);
-        thumb.src = image.path;   /* 小图没有缩略图，回退原图 */
+        thumb.src = image.path;
       });
       cell.appendChild(thumb);
 
@@ -1036,31 +1786,35 @@
 
   function renderShuoshuo() {
     app.innerHTML = '';
+    var shell = makeShell(false);
     var items = (state.data.shuoshuo || []).slice();
 
     var head = el('div', 'page-head');
-    head.appendChild(el('h2', null, '说说'));
-    var add = el('button', 'btn small', '+ 新增');
+    var headLeft = el('div', 'head-left');
+    headLeft.appendChild(el('h2', null, '说说'));
+    headLeft.appendChild(el('span', 'head-sub', '共 ' + items.length + ' 条'));
+    head.appendChild(headLeft);
+
+    var add = el('button', 'btn small primary', '+ 新增说说');
     add.type = 'button';
     add.addEventListener('click', function () {
       items.unshift({
         date: nowString(),
-        /* key 是评论区的唯一标识（Giscus 用 specific + term），新建时必须生成 */
         key: 'shuoshuo-' + Date.now().toString(36),
         content: '',
         tags: []
       });
       state.data.shuoshuo = items;
-      paint();
+      paint(true);
       setDirty(true);
     });
     head.appendChild(add);
-    app.appendChild(head);
+    shell.appendChild(head);
 
     var listBox = el('div', 'stack');
-    app.appendChild(listBox);
+    shell.appendChild(listBox);
 
-    function paint() {
+    function paint(focusFirst) {
       listBox.innerHTML = '';
       items.forEach(function (item, index) {
         var card = el('article', 'card');
@@ -1080,24 +1834,42 @@
         tags.addEventListener('input', function () { item.tags = parseList(tags.value); setDirty(true); });
         top.appendChild(tags);
 
-        var del = el('button', 'btn danger small', '删除');
+        var del = el('button', 'btn danger small icon-btn');
         del.type = 'button';
+        del.title = '删除这条说说';
+        del.appendChild(iconEl('trash'));
         del.addEventListener('click', function () {
-          items.splice(index, 1);
-          state.data.shuoshuo = items;
-          paint();
-          setDirty(true);
+          uiConfirm('删除这条说说？（保存后生效）', { title: '删除说说', okText: '删除', danger: true })
+            .then(function (ok) {
+              if (!ok) return;
+              items.splice(index, 1);
+              state.data.shuoshuo = items;
+              paint(false);
+              setDirty(true);
+            });
         });
         top.appendChild(del);
         card.appendChild(top);
 
         var content = el('textarea', 'content');
-        content.rows = 6;
+        content.rows = 5;
         content.value = item.content || '';
-        content.addEventListener('input', function () { item.content = content.value; setDirty(true); });
+        content.placeholder = '写点什么… 支持 Markdown 和连续多图排版';
         card.appendChild(content);
 
-        /* 工具行：在 VSCode 里编辑 YAML（定位到这条），以及 Markdown 预览 */
+        var metaSpan = el('span', 'card-tools-meta');
+        function syncCardMeta() {
+          var imgs = countImageRefs(content.value);
+          var chars = countWords(content.value);
+          metaSpan.textContent = (imgs ? imgs + ' 张图 · ' : '') + chars + ' 字';
+        }
+        syncCardMeta();
+        content.addEventListener('input', function () {
+          item.content = content.value;
+          syncCardMeta();
+          setDirty(true);
+        });
+
         var tools = el('div', 'card-tools');
 
         var vscodeBtn = el('button', 'btn small', 'VSCode');
@@ -1119,24 +1891,22 @@
         previewBtn.addEventListener('click', function () {
           if (preview.classList.contains('is-open')) {
             preview.classList.remove('is-open');
+            previewBtn.classList.remove('is-active');
             return;
           }
-          api('/api/preview', {
-            method: 'POST',
-            body: { text: content.value }
-          })
+          api('/api/preview', { method: 'POST', body: { text: content.value } })
             .then(function (result) {
               preview.innerHTML = result.html;
               preview.classList.add('is-open');
+              previewBtn.classList.add('is-active');
             })
             .catch(function (err) { toast('预览失败：' + err.message, true); });
         });
         tools.appendChild(previewBtn);
 
-        /* 图片组列数：留空 = 按张数自动（1/2/3/4/5+ 分档） */
         var layoutSel = document.createElement('select');
         layoutSel.className = 'shuoshuo-layout';
-        layoutSel.title = '图片组列数（只影响「连续写的图片」，留空则按张数自动）';
+        layoutSel.title = '图片组预设列数（复杂排布请点右侧「排图器」）';
         [['', '图片：自动'], ['single', '单图'], ['grid2', '两列'],
           ['grid3', '三列'], ['grid4', '四列']].forEach(function (pair) {
           var opt = document.createElement('option');
@@ -1144,7 +1914,22 @@
           opt.textContent = pair[1];
           layoutSel.appendChild(opt);
         });
-        layoutSel.value = item.layout || '';
+        /* 若当前是自定义 DSL（如 rows:2,3 ratio:auto），保留成单独选项以免覆盖 */
+        function syncLayoutSel() {
+          var cur = String(item.layout || '').trim();
+          var prevCustom = layoutSel.querySelector('option[data-custom="1"]');
+          if (prevCustom) prevCustom.remove();
+          var isPreset = ['', 'single', 'grid2', 'grid3', 'grid4'].indexOf(cur) !== -1;
+          if (!isPreset && cur) {
+            var opt = document.createElement('option');
+            opt.value = cur;
+            opt.textContent = '自定义：' + cur;
+            opt.dataset.custom = '1';
+            layoutSel.appendChild(opt);
+          }
+          layoutSel.value = cur;
+        }
+        syncLayoutSel();
         layoutSel.addEventListener('change', function () {
           if (layoutSel.value) item.layout = layoutSel.value;
           else delete item.layout;
@@ -1152,41 +1937,58 @@
         });
         tools.appendChild(layoutSel);
 
-        /* 插入图片：展开内嵌图库（默认收起，省得每张卡片都拉一次） */
+        var arrangeBtn = el('button', 'btn small', '排图器');
+        arrangeBtn.type = 'button';
+        arrangeBtn.title = '可视化拖拽排序、自由分排（如 1+2+3）、设置比例与裁剪焦点';
+        arrangeBtn.addEventListener('click', function () {
+          openImageArranger(content, item.layout || '', function (res) {
+            content.value = res.text;
+            item.content = res.text;
+            if (res.layout) item.layout = res.layout;
+            else delete item.layout;
+            syncLayoutSel();
+            syncCardMeta();
+            setDirty(true);
+          });
+        });
+        tools.appendChild(arrangeBtn);
+
         var picker = el('div', 'thumb-picker');
         picker.style.display = 'none';
 
-        var pickerBtn = el('button', 'btn small', '插入图片');
+        var pickerBtn = el('button', 'btn small', '');
         pickerBtn.type = 'button';
+        pickerBtn.appendChild(iconEl('image'));
+        pickerBtn.appendChild(document.createTextNode('插入图片'));
         pickerBtn.title = '从图库里选图，插到光标处（可连点多张）';
         pickerBtn.addEventListener('click', function () {
           var opened = picker.style.display !== 'none';
-          if (opened) {
-            picker.style.display = 'none';
-            pickerBtn.textContent = '插入图片';
-            return;
-          }
-          picker.style.display = '';
-          pickerBtn.textContent = '插入图片 ▴';
-          if (!picker.dataset.ready) {
+          picker.style.display = opened ? 'none' : '';
+          pickerBtn.classList.toggle('is-active', !opened);
+          if (!opened && !picker.dataset.ready) {
             picker.dataset.ready = '1';
             buildImagePicker(picker, content);
           }
         });
         tools.appendChild(pickerBtn);
+        tools.appendChild(metaSpan);
+
         card.appendChild(tools);
         card.appendChild(picker);
         card.appendChild(preview);
 
         listBox.appendChild(card);
+
+        if (focusFirst && index === 0) {
+          app.scrollTop = 0;
+          content.focus();
+        }
       });
     }
 
-    paint();
+    paint(false);
 
     state.saveHandler = function () {
-      /* line 只是给「VSCode」按钮定位用的行号，不能写回 YAML
-         （以前会残留一堆 line: 1 / line: 12） */
       saveData('shuoshuo', items.map(function (item) {
         var copy = Object.assign({}, item);
         delete copy.line;
@@ -1222,35 +2024,34 @@
     }
   }
 
-  /* 图片在 Markdown 里的引用写法。
-     写相对路径 ../images/… 而不是 /images/…：文章都在 source/_posts/ 下，
-     相对路径在 VSCode 的 Markdown 预览里也能显示（它把 /images/ 当磁盘根）；
-     渲染时 scripts/img-path.js 会把它改回 /images/…，线上路径不变。
-     注意：front-matter 的 cover 不走 Markdown 渲染，仍必须写绝对路径。 */
   function imageMarkdown(sitePath) {
     return '![](../' + String(sitePath).replace(/^\/+/, '') + ')';
   }
 
-  /* 重命名图片（后端会把引用一起改掉） */
-  function renameImageFile(image, reload) {
+  function renameImageFile(image, reloadImages) {
     var current = image.path.split('/').pop();
-    var next = window.prompt('重命名（扩展名不能改，引用会一起更新）', current);
-    if (next === null) return;
-    next = String(next).trim();
-    if (!next || next === current) return;
-    api('/api/rename-image', { method: 'POST', body: { path: image.path, name: next } })
-      .then(function (data) {
-        var msg = '已重命名为 ' + data.path.split('/').pop();
-        if (data.updatedFiles) msg += '，同步更新了 ' + data.updatedFiles + ' 个文件';
-        else if (data.refs) msg += '（有 ' + data.refs + ' 处引用但没找到可改的文本）';
-        toast(msg);
-        reload();
-      })
-      .catch(function (err) { toast('重命名失败：' + err.message, true); });
+    uiPrompt(
+      '重命名（扩展名不能改，引用它的文章会一起更新）',
+      current,
+      { title: '重命名图片', okText: '重命名', required: true }
+    ).then(function (next) {
+      if (next === null) return;
+      next = String(next).trim();
+      if (!next || next === current) return;
+      api('/api/rename-image', { method: 'POST', body: { path: image.path, name: next } })
+        .then(function (data) {
+          var msg = '已重命名为 ' + data.path.split('/').pop();
+          if (data.updatedFiles) msg += '，同步更新了 ' + data.updatedFiles + ' 个文件';
+          else if (data.refs) msg += '（有 ' + data.refs + ' 处引用但没找到可改的文本）';
+          toast(msg);
+          shuoshuoImageCache = null;
+          reloadImages();
+        })
+        .catch(function (err) { toast('重命名失败：' + err.message, true); });
+    });
   }
 
-  /* 用新图覆盖旧图（路径不变，所有引用自动生效） */
-  function replaceImageFile(image, file, reload) {
+  function replaceImageFile(image, file, reloadImages) {
     var reader = new FileReader();
     reader.onload = function () {
       var base64 = String(reader.result).split(',')[1];
@@ -1258,18 +2059,21 @@
         method: 'POST',
         body: { path: image.path, data: base64, mime: file.type }
       })
-        .then(function () { toast('已替换 ' + image.path); reload(); })
+        .then(function () {
+          toast('已替换 ' + image.path);
+          shuoshuoImageCache = null;
+          reloadImages();
+        })
         .catch(function (err) { toast('替换失败：' + err.message, true); });
     };
     reader.readAsDataURL(file);
   }
 
-  function buildImageCard(image, reload) {
+  function buildImageCard(image, reloadImages) {
     var card = el('div', 'image-card');
 
+    var thumbWrap = el('div', 'image-thumb-wrap');
     var img = el('img');
-    /* 列表用缩略图（44 张原图共 100+ MB，全尺寸缩略图加载很卡）；
-       小图没有缩略图 → onerror 回退到原图 */
     img.src = thumbUrl(image.path)
       + (image.mtime ? '?v=' + encodeURIComponent(image.mtime) : '');
     img.addEventListener('error', function onError() {
@@ -1278,27 +2082,41 @@
     });
     img.alt = '';
     img.loading = 'lazy';
-    img.title = '点击复制 Markdown 引用 ' + imageMarkdown(image.path);
-    img.addEventListener('click', function () { copyText(imageMarkdown(image.path)); });
-    card.appendChild(img);
+    img.title = '点击查看大图';
+    img.addEventListener('click', function () {
+      openLightbox(image.path + (image.mtime ? '?v=' + encodeURIComponent(image.mtime) : ''));
+    });
+    thumbWrap.appendChild(img);
+    card.appendChild(thumbWrap);
 
     var info = el('div', 'image-info');
-    info.appendChild(el('code', null, image.path));
-    info.appendChild(el('span', 'image-size', fmtSize(image.size)));
+    var nameEl = el('div', 'image-name', image.path.replace(/^\/images\//, ''));
+    nameEl.title = image.path;
+    info.appendChild(nameEl);
 
-    if (image.refs && image.refs.length) {
-      info.appendChild(el('span', 'image-refs', image.refs.length + ' 处引用'));
-      var list = el('ul', 'image-ref-list');
-      image.refs.slice(0, 4).forEach(function (ref) {
-        list.appendChild(el('li', null, ref.file + ':' + ref.line));
+    var metaRow = el('div', 'image-meta-row');
+    metaRow.appendChild(el('span', 'image-size', fmtSize(image.size)));
+
+    var refs = image.refs || [];
+    var refList = null;
+    if (refs.length) {
+      var refBtn = el('button', 'image-ref-btn', refs.length + ' 处引用');
+      refBtn.type = 'button';
+      refBtn.title = '点击展开/收起引用列表';
+      refList = el('ul', 'image-ref-list');
+      refList.hidden = true;
+      refs.forEach(function (ref) {
+        refList.appendChild(el('li', null, ref.file + ':' + ref.line));
       });
-      if (image.refs.length > 4) {
-        list.appendChild(el('li', null, '…还有 ' + (image.refs.length - 4) + ' 处'));
-      }
-      info.appendChild(list);
+      refBtn.addEventListener('click', function () {
+        refList.hidden = !refList.hidden;
+      });
+      metaRow.appendChild(refBtn);
     } else {
-      info.appendChild(el('span', 'image-unused', '未引用'));
+      metaRow.appendChild(el('span', 'image-ref-btn is-unused', '未引用'));
     }
+    info.appendChild(metaRow);
+    if (refList) info.appendChild(refList);
 
     var actions = el('div', 'image-actions');
 
@@ -1308,10 +2126,10 @@
     copyBtn.addEventListener('click', function () { copyText(imageMarkdown(image.path)); });
     actions.appendChild(copyBtn);
 
-    var renameBtn = el('button', 'btn small', '重命名');
+    var renameBtn = el('button', 'btn small', '改名');
     renameBtn.type = 'button';
     renameBtn.title = '改文件名，引用它的文章会一起更新';
-    renameBtn.addEventListener('click', function () { renameImageFile(image, reload); });
+    renameBtn.addEventListener('click', function () { renameImageFile(image, reloadImages); });
     actions.appendChild(renameBtn);
 
     var replaceBtn = el('button', 'btn small', '替换');
@@ -1324,24 +2142,31 @@
     replaceBtn.addEventListener('click', function () { replaceInput.click(); });
     replaceInput.addEventListener('change', function () {
       var file = replaceInput.files[0];
-      if (file) replaceImageFile(image, file, reload);
+      if (file) replaceImageFile(image, file, reloadImages);
       replaceInput.value = '';
     });
     actions.appendChild(replaceBtn);
     actions.appendChild(replaceInput);
 
-    var del = el('button', 'btn danger small', '×');
+    var del = el('button', 'btn danger small icon-btn');
     del.type = 'button';
     del.title = '移到回收站';
+    del.appendChild(iconEl('trash'));
     del.addEventListener('click', function () {
-      if (!window.confirm('把 ' + image.path + ' 移到回收站？引用它的页面会变成坏图。')) return;
-      api('/api/delete-image', { method: 'POST', body: { path: image.path } })
-        .then(function () {
-          card.remove();   /* 先从列表里拿掉，不等重新拉取 */
-          toast('已移入回收站（可在回收站还原）');
-          reload();
-        })
-        .catch(function (err) { toast('删除失败：' + err.message, true); });
+      uiConfirm(
+        '把 ' + image.path + ' 移到回收站？引用它的页面会变成坏图。',
+        { title: '删除图片', okText: '移入回收站', danger: true }
+      ).then(function (ok) {
+        if (!ok) return;
+        api('/api/delete-image', { method: 'POST', body: { path: image.path } })
+          .then(function () {
+            card.remove();
+            shuoshuoImageCache = null;
+            toast('已移入回收站（可在回收站还原）');
+            reloadImages();
+          })
+          .catch(function (err) { toast('删除失败：' + err.message, true); });
+      });
     });
     actions.appendChild(del);
     info.appendChild(actions);
@@ -1352,6 +2177,7 @@
 
   function renderImages() {
     app.innerHTML = '';
+    var shell = makeShell(true);
 
     var allImages = [];
     var statusFilter = 'all';
@@ -1359,13 +2185,18 @@
     var keyword = '';
 
     var head = el('div', 'page-head');
-    head.appendChild(el('h2', null, '图片'));
+    var headLeft = el('div', 'head-left');
+    headLeft.appendChild(el('h2', null, '图片'));
+    var summarySub = el('span', 'head-sub');
+    headLeft.appendChild(summarySub);
+    head.appendChild(headLeft);
+
+    var headActions = el('div', 'head-actions');
     var reloadBtn = el('button', 'btn small', '刷新列表');
     reloadBtn.type = 'button';
     reloadBtn.addEventListener('click', loadImages);
-    head.appendChild(reloadBtn);
+    headActions.appendChild(reloadBtn);
 
-    /* 手动把图拷进 source/images/ 时用（上传/替换/改名会自动补单张） */
     var thumbBtn = el('button', 'btn small', '重建缩略图');
     thumbBtn.type = 'button';
     thumbBtn.title = '扫描 source/images/，补齐所有列表缩略图（tools/make-thumbs.py）';
@@ -1383,11 +2214,11 @@
           thumbBtn.textContent = '重建缩略图';
         });
     });
-    head.appendChild(thumbBtn);
-    app.appendChild(head);
+    headActions.appendChild(thumbBtn);
+    head.appendChild(headActions);
+    shell.appendChild(head);
 
-    /* 上传 */
-    var drop = el('div', 'image-drop', '把图片拖到这里，或点击选择 / Ctrl+V 粘贴（上传到 source/images/）');
+    var drop = el('div', 'image-drop', '把图片拖到这里，或点击选择 / Ctrl+V 粘贴上传（source/images/，单张上限 17 MB）');
     var fileInput = document.createElement('input');
     fileInput.type = 'file';
     fileInput.accept = 'image/*';
@@ -1398,20 +2229,16 @@
       fileInput.value = '';
     });
     drop.addEventListener('click', function () { fileInput.click(); });
-    drop.addEventListener('dragover', function (e) {
-      e.preventDefault();
-      drop.classList.add('is-over');
-    });
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('is-over'); });
     drop.addEventListener('dragleave', function () { drop.classList.remove('is-over'); });
     drop.addEventListener('drop', function (e) {
       e.preventDefault();
       drop.classList.remove('is-over');
       uploadFiles(e.dataTransfer.files);
     });
-    app.appendChild(drop);
-    app.appendChild(fileInput);
+    shell.appendChild(drop);
+    shell.appendChild(fileInput);
 
-    /* 筛选：引用状态 + 引用来源 + 搜索 */
     var filters = el('div', 'image-filters');
 
     var statusChips = el('div', 'status-filter');
@@ -1448,16 +2275,15 @@
 
     var count = el('span', 'image-count');
     filters.appendChild(count);
-    app.appendChild(filters);
+    shell.appendChild(filters);
 
     var grid = el('div', 'image-grid');
-    app.appendChild(grid);
-    app.appendChild(el('p', 'image-hint', '点击缩略图复制 Markdown 引用 ![](../images/xxx)（相对路径，VSCode 预览也能看图）；「重命名」会同步改写引用了它的文章；「替换」用同格式新图覆盖原文件；「×」移到回收站。'));
+    shell.appendChild(grid);
+    shell.appendChild(el('p', 'image-hint', '点击缩略图查看大图；点「引用」复制 Markdown 相对路径 ![](../images/xxx)；点「N 处引用」展开位置；「改名」会同步更新文章里的引用。'));
 
     function uploadFiles(files) {
       Array.prototype.forEach.call(files || [], function (file) {
         if (!/^image\//.test(file.type)) return;
-
         var reader = new FileReader();
         reader.onload = function () {
           var base64 = String(reader.result).split(',')[1];
@@ -1466,6 +2292,7 @@
             body: { data: base64, mime: file.type, dir: 'images' }
           })
             .then(function (res) {
+              shuoshuoImageCache = null;
               toast('已上传 ' + res.path);
               loadImages();
             })
@@ -1496,10 +2323,10 @@
       var list = Object.keys(files).sort();
 
       sourceSelect.innerHTML = '';
-      var all = document.createElement('option');
-      all.value = '';
-      all.textContent = '全部引用来源';
-      sourceSelect.appendChild(all);
+      var allOpt = document.createElement('option');
+      allOpt.value = '';
+      allOpt.textContent = '全部引用来源';
+      sourceSelect.appendChild(allOpt);
 
       list.forEach(function (file) {
         var opt = document.createElement('option');
@@ -1523,7 +2350,7 @@
         return true;
       });
 
-      count.textContent = '共 ' + allImages.length + ' 张 · 显示 ' + list.length + ' 张';
+      count.textContent = '显示 ' + list.length + ' / ' + allImages.length + ' 张';
       grid.innerHTML = '';
       if (!list.length) {
         grid.appendChild(el('p', 'empty', '没有符合条件的图片。'));
@@ -1539,6 +2366,13 @@
       api('/api/images')
         .then(function (data) {
           allImages = data.images || [];
+          shuoshuoImageCache = allImages;
+          var totalBytes = allImages.reduce(function (s, img) { return s + (img.size || 0); }, 0);
+          var unusedCount = allImages.filter(function (img) { return !img.refs || !img.refs.length; }).length;
+          summarySub.textContent = allImages.length + ' 张 · ' + fmtSize(totalBytes)
+            + (unusedCount ? ' · 未引用 ' + unusedCount + ' 张' : '');
+          state.badges.images = unusedCount;
+          updateNavBadges();
           rebuildSourceOptions();
           applyFilter();
         })
@@ -1551,19 +2385,25 @@
     loadImages();
   }
 
-  /* ---- 歌曲（侧栏歌词卡） ------------------------------------------------ */
+  /* ---- 歌曲（紧凑行 + 按需展开编辑） ------------------------------------ */
 
   function renderLyrics() {
     app.innerHTML = '';
+    var shell = makeShell(false);
     var items = (state.data.lyrics || []).slice();
+    var expanded = {};
 
     var head = el('div', 'page-head');
-    head.appendChild(el('h2', null, '歌曲'));
-    var add = el('button', 'btn small', '+ 歌曲');
+    var headLeft = el('div', 'head-left');
+    headLeft.appendChild(el('h2', null, '歌曲'));
+    headLeft.appendChild(el('span', 'head-sub', '共 ' + items.length + ' 首'));
+    head.appendChild(headLeft);
+
+    var add = el('button', 'btn small', '+ 手动添加');
     add.type = 'button';
     add.addEventListener('click', function () {
       var id = String(Date.now());
-      items.unshift({
+      var song = {
         title: '新歌',
         artist: '',
         url: '',
@@ -1573,29 +2413,31 @@
         added: todayString(),
         note: '',
         shuffle: true
-      });
+      };
+      items.unshift(song);
+      expanded[0] = true;
       state.data.lyrics = items;
       paint();
       setDirty(true);
     });
     head.appendChild(add);
-    app.appendChild(head);
+    shell.appendChild(head);
 
-    /* ---- 搜索添加（网易云） ---- */
     var searchBar = el('div', 'song-search');
     var searchInput = el('input');
     searchInput.type = 'search';
     searchInput.placeholder = '搜歌名 / 歌手，或粘贴网易云链接 / 歌曲 id';
-    var searchBtn = el('button', 'btn small', '搜索');
+    var searchBtn = el('button', 'btn small primary', '搜索');
     searchBtn.type = 'button';
     searchBar.appendChild(searchInput);
     searchBar.appendChild(searchBtn);
-    app.appendChild(searchBar);
+    shell.appendChild(searchBar);
 
     var resultsBox = el('div', 'song-results');
-    app.appendChild(resultsBox);
+    shell.appendChild(resultsBox);
 
     function formatDuration(sec) {
+      sec = Number(sec) || 0;
       var m = Math.floor(sec / 60);
       var s = sec % 60;
       return m + ':' + String(s).padStart(2, '0');
@@ -1632,7 +2474,6 @@
       api('/api/netease/lyric?id=' + encodeURIComponent(result.id))
         .then(function (res) {
           if (!res.lyric) throw new Error('这首歌没有歌词，可以手动粘贴');
-
           var tasks = [
             api('/api/lrc/' + encodeURIComponent(result.id + '.lrc'), {
               method: 'PUT',
@@ -1695,7 +2536,6 @@
       if (e.key === 'Enter') doSearch();
     });
 
-    /* ?q=关键词 直接搜一次（调试 / 收藏用） */
     var bootQuery = new URLSearchParams(window.location.search).get('q');
     if (bootQuery) {
       searchInput.value = bootQuery;
@@ -1703,7 +2543,7 @@
     }
 
     var listBox = el('div', 'stack');
-    app.appendChild(listBox);
+    shell.appendChild(listBox);
 
     function lrcName(song) {
       return String(song.lrc || '').split('/').pop();
@@ -1712,56 +2552,118 @@
     function paint() {
       listBox.innerHTML = '';
       items.forEach(function (song, index) {
-        var card = el('article', 'card');
+        var card = el('article', 'card song-card');
+        var isOpen = !!expanded[index];
 
-        /* 标题 / 歌手 / 删除 */
+        /* 紧凑头部行 */
+        var row = el('div', 'song-row');
+        var main = el('div', 'song-row-main');
+        var titleLine = el('div', 'song-row-title');
+        var titleText = el('span', null, song.title || '未命名');
+        var artistText = el('span', 'song-row-artist', song.artist || '');
+        titleLine.appendChild(titleText);
+        if (song.artist) titleLine.appendChild(artistText);
+        if (song.tlrc) titleLine.appendChild(el('i', 'mini-tag pin', '双语'));
+        if (song.shuffle === false) titleLine.appendChild(el('i', 'mini-tag draft', '不随机'));
+        main.appendChild(titleLine);
+
+        var metaLine = el('div', 'song-row-meta');
+        var durText = el('span', null, song.duration ? formatDuration(song.duration) : '--:--');
+        var dateText = el('span', null, song.added || '无日期');
+        var noteFlag = el('span', null, song.note ? '有感想' : '');
+        metaLine.appendChild(durText);
+        metaLine.appendChild(dateText);
+        if (song.note) metaLine.appendChild(noteFlag);
+        main.appendChild(metaLine);
+        row.appendChild(main);
+
+        var rowActions = el('div', 'song-row-actions');
+        var toggleBtn = el('button', 'btn small', isOpen ? '收起' : '编辑');
+        toggleBtn.type = 'button';
+
+        var del = el('button', 'btn danger small icon-btn');
+        del.type = 'button';
+        del.title = '从歌单移除（LRC 文件保留）';
+        del.appendChild(iconEl('trash'));
+        del.addEventListener('click', function () {
+          uiConfirm('从歌单移除《' + (song.title || '未命名') + '》？（LRC 文件会保留）',
+            { title: '移除歌曲', okText: '移除', danger: true }
+          ).then(function (ok) {
+            if (!ok) return;
+            items.splice(index, 1);
+            delete expanded[index];
+            state.data.lyrics = items;
+            paint();
+            setDirty(true);
+          });
+        });
+        rowActions.appendChild(toggleBtn);
+        rowActions.appendChild(del);
+        row.appendChild(rowActions);
+        card.appendChild(row);
+
+        /* 展开编辑区 */
+        var detail = el('div', 'song-detail');
+        detail.hidden = !isOpen;
+        toggleBtn.addEventListener('click', function () {
+          expanded[index] = detail.hidden;
+          detail.hidden = !detail.hidden;
+          toggleBtn.textContent = detail.hidden ? '编辑' : '收起';
+          toggleBtn.classList.toggle('is-active', !detail.hidden);
+        });
+        if (isOpen) toggleBtn.classList.add('is-active');
+
         var top = el('div', 'card-head');
         var title = el('input');
         title.type = 'text';
         title.value = song.title || '';
         title.placeholder = '歌名';
-        title.addEventListener('input', function () { song.title = title.value; setDirty(true); });
+        title.addEventListener('input', function () {
+          song.title = title.value;
+          titleText.textContent = title.value || '未命名';
+          setDirty(true);
+        });
         top.appendChild(title);
 
         var artist = el('input');
         artist.type = 'text';
         artist.value = song.artist || '';
         artist.placeholder = '歌手';
-        artist.addEventListener('input', function () { song.artist = artist.value; setDirty(true); });
-        top.appendChild(artist);
-
-        var del = el('button', 'btn danger small', '删除');
-        del.type = 'button';
-        del.addEventListener('click', function () {
-          if (!window.confirm('从歌单移除《' + (song.title || '未命名') + '》？（LRC 文件会保留）')) return;
-          items.splice(index, 1);
-          state.data.lyrics = items;
-          paint();
+        artist.addEventListener('input', function () {
+          song.artist = artist.value;
+          artistText.textContent = artist.value;
           setDirty(true);
         });
-        top.appendChild(del);
-        card.appendChild(top);
+        top.appendChild(artist);
 
-        /* URL / LRC / 时长 */
+        var durInput = el('input');
+        durInput.type = 'text';
+        durInput.value = song.duration === undefined ? '' : song.duration;
+        durInput.placeholder = '时长（秒）';
+        durInput.style.width = '110px';
+        durInput.addEventListener('input', function () {
+          song.duration = parseInt(durInput.value, 10) || 0;
+          durText.textContent = song.duration ? formatDuration(song.duration) : '--:--';
+          setDirty(true);
+        });
+        top.appendChild(durInput);
+        detail.appendChild(top);
+
         var meta = el('div', 'song-meta');
-        [['url', '网易云链接'], ['lrc', 'LRC 路径'], ['duration', '时长（秒）']].forEach(function (pair) {
+        [['url', '网易云链接'], ['lrc', 'LRC 路径'], ['tlrc', '翻译 LRC 路径（可选）']].forEach(function (pair) {
           var input = el('input');
           input.type = 'text';
           input.value = song[pair[0]] === undefined ? '' : song[pair[0]];
           input.placeholder = pair[1];
           input.addEventListener('input', function () {
-            if (pair[0] === 'duration') {
-              song.duration = parseInt(input.value, 10) || 0;
-            } else {
-              song[pair[0]] = input.value;
-            }
+            if (pair[0] === 'tlrc' && !input.value.trim()) delete song.tlrc;
+            else song[pair[0]] = input.value;
             setDirty(true);
           });
           meta.appendChild(input);
         });
-        card.appendChild(meta);
+        detail.appendChild(meta);
 
-        /* 添加时间 / 是否参与随机 / 感想 */
         var extra = el('div', 'song-extra');
         var addedInput = el('input');
         addedInput.type = 'date';
@@ -1769,6 +2671,7 @@
         addedInput.title = '添加时间（显示在歌曲页面）';
         addedInput.addEventListener('change', function () {
           song.added = addedInput.value;
+          dateText.textContent = addedInput.value || '无日期';
           setDirty(true);
         });
         extra.appendChild(addedInput);
@@ -1782,7 +2685,7 @@
           setDirty(true);
         });
         shuffleWrap.appendChild(shuffleCb);
-        shuffleWrap.appendChild(document.createTextNode(' 参与随机播放'));
+        shuffleWrap.appendChild(document.createTextNode('参与随机播放'));
         extra.appendChild(shuffleWrap);
 
         var note = el('textarea', 'content');
@@ -1794,20 +2697,18 @@
           setDirty(true);
         });
         extra.appendChild(note);
-        card.appendChild(extra);
+        detail.appendChild(extra);
 
-        /* 纯文本兜底歌词（LRC 加载失败时显示） */
         var lines = el('textarea', 'content');
         lines.rows = 2;
         lines.placeholder = '纯文本歌词（LRC 加载失败时兜底，每行一句）';
-        lines.value = (song.lines || []).join(String.fromCharCode(10));
+        lines.value = (song.lines || []).join('\n');
         lines.addEventListener('input', function () {
-          song.lines = lines.value.split(String.fromCharCode(10)).map(function (x) { return x.trim(); }).filter(Boolean);
+          song.lines = lines.value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
           setDirty(true);
         });
-        card.appendChild(lines);
+        detail.appendChild(lines);
 
-        /* 歌词编辑 */
         var tools = el('div', 'card-tools');
         var lrcBtn = el('button', 'btn small', '编辑歌词');
         lrcBtn.type = 'button';
@@ -1864,6 +2765,7 @@
         lrcBtn.addEventListener('click', function () {
           if (lrcBox.classList.contains('is-open')) {
             lrcBox.classList.remove('is-open');
+            lrcBtn.classList.remove('is-active');
             return;
           }
           var file = lrcName(song);
@@ -1872,32 +2774,37 @@
             .then(function (result) {
               lrcArea.value = result.text || '';
               lrcBox.classList.add('is-open');
+              lrcBtn.classList.add('is-active');
             })
             .catch(function (err) { toast('读取失败：' + err.message, true); });
         });
 
         lrcBox.appendChild(lrcArea);
         lrcBox.appendChild(saveLrc);
-        card.appendChild(tools);
-        card.appendChild(lrcBox);
+        detail.appendChild(tools);
+        detail.appendChild(lrcBox);
+        card.appendChild(detail);
 
         listBox.appendChild(card);
       });
     }
 
     paint();
-
     state.saveHandler = function () { saveData('lyrics', items); };
   }
 
-  /* ---- 友链 -------------------------------------------------------------- */
+  /* ---- 友链（两行宽敞卡片 + 上下调序） ---------------------------------- */
 
   function renderLinks() {
     app.innerHTML = '';
+    var shell = makeShell(false);
     var groups = (state.data.link || []).slice();
 
     var head = el('div', 'page-head');
-    head.appendChild(el('h2', null, '友链'));
+    var headLeft = el('div', 'head-left');
+    headLeft.appendChild(el('h2', null, '友链'));
+    headLeft.appendChild(el('span', 'head-sub', groups.length + ' 个分组'));
+    head.appendChild(headLeft);
 
     var addGroup = el('button', 'btn small', '+ 分组');
     addGroup.type = 'button';
@@ -1908,10 +2815,10 @@
       setDirty(true);
     });
     head.appendChild(addGroup);
-    app.appendChild(head);
+    shell.appendChild(head);
 
     var listBox = el('div', 'stack');
-    app.appendChild(listBox);
+    shell.appendChild(listBox);
 
     function paint() {
       listBox.innerHTML = '';
@@ -1936,60 +2843,115 @@
         var delGroup = el('button', 'btn danger small', '删除分组');
         delGroup.type = 'button';
         delGroup.addEventListener('click', function () {
-          if (!window.confirm('删除这个分组和它下面的所有站点？')) return;
-          groups.splice(gIndex, 1);
-          state.data.link = groups;
-          paint();
-          setDirty(true);
+          uiConfirm('删除分组「' + (group.class_name || '未命名') + '」和它下面的所有站点？',
+            { title: '删除分组', okText: '删除', danger: true }
+          ).then(function (ok) {
+            if (!ok) return;
+            groups.splice(gIndex, 1);
+            state.data.link = groups;
+            paint();
+            setDirty(true);
+          });
         });
         top.appendChild(delGroup);
         card.appendChild(top);
 
         var sites = el('div', 'sites');
-        (group.link_list || []).forEach(function (site, sIndex) {
-          var row = el('div', 'site-row');
+        var list = group.link_list || [];
+        list.forEach(function (site, sIndex) {
+          var row = el('div', 'site-card');
 
-          [['name', '站点名'], ['link', '链接'], ['avatar', '头像路径'], ['descr', '描述']].forEach(function (pair) {
-            var input = el('input');
-            input.type = 'text';
-            input.value = site[pair[0]] || '';
-            input.placeholder = pair[1];
-            input.addEventListener('input', function () { site[pair[0]] = input.value; setDirty(true); });
+          var avatarCol = el('div', 'site-avatar-col');
+          var avatarInput = el('input');
+          avatarInput.type = 'text';
+          avatarInput.value = site.avatar || '';
+          avatarInput.placeholder = '头像路径（/img/... 或 URL）';
+          var preview = makeImagePreview(function () { return avatarInput.value; });
+          avatarCol.appendChild(preview.el);
+          row.appendChild(avatarCol);
 
-            if (pair[0] === 'avatar') {
-              /* 头像：输入框 + 本地化按钮同一行，下面显示缩略图 */
-              var wrap = el('div', 'avatar-field');
-              var preview = makeImagePreview(function () { return input.value; });
-              input.addEventListener('input', preview.sync);
+          var fields = el('div', 'site-fields');
+          var nameInput = el('input');
+          nameInput.type = 'text';
+          nameInput.value = site.name || '';
+          nameInput.placeholder = '站点名';
+          nameInput.addEventListener('input', function () { site.name = nameInput.value; setDirty(true); });
+          fields.appendChild(nameInput);
 
-              var avatarRow = el('div', 'input-row');
-              avatarRow.appendChild(input);
+          var linkInput = el('input');
+          linkInput.type = 'text';
+          linkInput.value = site.link || '';
+          linkInput.placeholder = '链接（https://...）';
+          linkInput.addEventListener('input', function () { site.link = linkInput.value; setDirty(true); });
+          fields.appendChild(linkInput);
 
-              var localBtn = el('button', 'btn small', '本地化');
-              localBtn.type = 'button';
-              localBtn.title = '外部图片下载到 source/img/，改用本地路径';
-              localBtn.addEventListener('click', function () {
-                localizeImage(input, preview, localBtn);
-              });
-              avatarRow.appendChild(localBtn);
-
-              wrap.appendChild(avatarRow);
-              wrap.appendChild(preview.el);
-              row.appendChild(wrap);
-            } else {
-              row.appendChild(input);
-            }
+          var avatarRow = el('div', 'input-row');
+          avatarInput.addEventListener('input', function () {
+            site.avatar = avatarInput.value;
+            preview.sync();
+            setDirty(true);
           });
+          avatarRow.appendChild(avatarInput);
+          var localBtn = el('button', 'btn small', '本地化');
+          localBtn.type = 'button';
+          localBtn.title = '外部图片下载到 source/img/，改用本地路径';
+          localBtn.addEventListener('click', function () {
+            localizeImage(avatarInput, preview, localBtn);
+          });
+          avatarRow.appendChild(localBtn);
+          fields.appendChild(avatarRow);
 
-          var delSite = el('button', 'btn danger small', '×');
-          delSite.type = 'button';
-          delSite.title = '删除这个站点';
-          delSite.addEventListener('click', function () {
-            group.link_list.splice(sIndex, 1);
+          var descrInput = el('input', 'site-descr');
+          descrInput.type = 'text';
+          descrInput.value = site.descr || '';
+          descrInput.placeholder = '一句话描述';
+          descrInput.addEventListener('input', function () { site.descr = descrInput.value; setDirty(true); });
+          fields.appendChild(descrInput);
+          row.appendChild(fields);
+
+          var actions = el('div', 'site-actions');
+          var upBtn = el('button', 'btn small icon-btn');
+          upBtn.type = 'button';
+          upBtn.title = '上移';
+          upBtn.disabled = sIndex === 0;
+          upBtn.appendChild(iconEl('up'));
+          upBtn.addEventListener('click', function () {
+            if (sIndex <= 0) return;
+            var tmp = list[sIndex - 1];
+            list[sIndex - 1] = list[sIndex];
+            list[sIndex] = tmp;
             paint();
             setDirty(true);
           });
-          row.appendChild(delSite);
+          actions.appendChild(upBtn);
+
+          var downBtn = el('button', 'btn small icon-btn');
+          downBtn.type = 'button';
+          downBtn.title = '下移';
+          downBtn.disabled = sIndex === list.length - 1;
+          downBtn.appendChild(iconEl('down'));
+          downBtn.addEventListener('click', function () {
+            if (sIndex >= list.length - 1) return;
+            var tmp = list[sIndex + 1];
+            list[sIndex + 1] = list[sIndex];
+            list[sIndex] = tmp;
+            paint();
+            setDirty(true);
+          });
+          actions.appendChild(downBtn);
+
+          var delSite = el('button', 'btn danger small icon-btn');
+          delSite.type = 'button';
+          delSite.title = '删除这个站点';
+          delSite.appendChild(iconEl('trash'));
+          delSite.addEventListener('click', function () {
+            list.splice(sIndex, 1);
+            paint();
+            setDirty(true);
+          });
+          actions.appendChild(delSite);
+          row.appendChild(actions);
+
           sites.appendChild(row);
         });
         card.appendChild(sites);
@@ -2009,7 +2971,6 @@
     }
 
     paint();
-
     state.saveHandler = function () { saveData('link', groups); };
   }
 
@@ -2018,18 +2979,26 @@
   function renderAbout() {
     var about = state.data.about || { fm: {}, body: '' };
     app.innerHTML = '';
+    var shell = makeShell(false);
 
     var head = el('div', 'page-head');
-    head.appendChild(el('h2', null, '关于'));
-    app.appendChild(head);
+    var headLeft = el('div', 'head-left');
+    headLeft.appendChild(el('h2', null, '关于'));
+    var wordEl = el('span', 'head-sub', countWords(about.body) + ' 字');
+    headLeft.appendChild(wordEl);
+    head.appendChild(headLeft);
+    shell.appendChild(head);
 
     var card = el('article', 'card');
     var area = el('textarea', 'content about');
     area.rows = 24;
     area.value = about.body || '';
-    area.addEventListener('input', function () { setDirty(true); });
+    area.addEventListener('input', function () {
+      wordEl.textContent = countWords(area.value) + ' 字';
+      setDirty(true);
+    });
     card.appendChild(area);
-    app.appendChild(card);
+    shell.appendChild(card);
 
     state.saveHandler = function () {
       api('/api/about', {
@@ -2046,18 +3015,20 @@
   function renderSite() {
     var site = state.data.site || {};
     app.innerHTML = '';
+    var shell = makeShell(false);
 
     var head = el('div', 'page-head');
     head.appendChild(el('h2', null, '公告'));
-    app.appendChild(head);
+    shell.appendChild(head);
 
     var card = el('article', 'card');
     var area = el('textarea', 'content');
     area.rows = 6;
     area.value = site.announcement || '';
+    area.placeholder = '首页左栏公告栏文字，支持换行';
     area.addEventListener('input', function () { setDirty(true); });
     card.appendChild(area);
-    app.appendChild(card);
+    shell.appendChild(card);
 
     state.saveHandler = function () {
       saveData('site', { announcement: area.value.trim() });
@@ -2074,13 +3045,11 @@
       .catch(function (err) { toast('保存失败：' + err.message, true); });
   }
 
-  /* ---- 视图切换 / 发布 ---------------------------------------------------- */
+  /* ---- 字体维护 ---------------------------------------------------------- */
 
-  /* ---------- 字体维护 ------------------------------------------------ */
-  /* 站点字体是 JetBrains Maple Mono 的子集分片（tools/build-fonts.py 生成）。
-     新增文章里出现字体没有的字时，这些字会回退到系统字体，这里能看到它们。 */
   function renderFonts() {
     app.innerHTML = '';
+    var shell = makeShell(false);
 
     var head = el('div', 'page-head');
     head.appendChild(el('h2', null, '网页字体'));
@@ -2092,24 +3061,29 @@
     actions.appendChild(reloadBtn);
     actions.appendChild(rebuildBtn);
     head.appendChild(actions);
-    app.appendChild(head);
+    shell.appendChild(head);
 
-    var summary = el('div', 'font-summary', '读取中…');
-    app.appendChild(summary);
-    var tableBox = el('div', 'font-slices');
-    app.appendChild(tableBox);
+    var statsBox = el('div', 'font-stats');
+    statsBox.textContent = '读取中…';
+    shell.appendChild(statsBox);
+
     var cover = el('div', 'font-cover');
-    app.appendChild(cover);
+    shell.appendChild(cover);
+
+    var tableBox = el('div', 'font-slices');
+    shell.appendChild(tableBox);
+
     var output = el('pre', 'font-output', '');
-    output.style.display = 'none';   /* 没有输出时不占地方 */
-    app.appendChild(output);
+    output.style.display = 'none';
+    shell.appendChild(output);
 
     function showOutput(text) {
       output.textContent = text || '';
       output.style.display = text ? '' : 'none';
     }
-    app.appendChild(el('p', 'image-hint',
-      '字体是 JetBrains Maple Mono 的子集分片：只含站点实际用到的字，加上 GB2312 一二级兑底。' +
+
+    shell.appendChild(el('p', 'image-hint',
+      '字体是 JetBrains Maple Mono 的子集分片：只含站点实际用到的字，加上 GB2312 一二级兜底。' +
       '文章里出现新的生僻字/符号后，点「重新生成子集」重跑一次（约 1~2 分钟）。'));
 
     function formatSize(bytes) {
@@ -2121,23 +3095,25 @@
       api('/api/fonts/status')
         .then(function (data) {
           var slices = data.slices || [];
-          summary.innerHTML = '';
+          state.badges.fonts = (data.chars && data.chars.missingCount) || 0;
+          updateNavBadges();
+
+          statsBox.innerHTML = '';
           [
             ['字体族', data.fontFamily],
-            ['分片', slices.length + ' 个'],
-            ['总体积', formatSize(data.totalSize)],
-            ['站点字符', data.chars.total + ' 个（汉字 ' + data.chars.cjk + '）'],
-            ['CSS', data.css ? formatSize(data.css.size) + ' · ' + data.css.faces + ' 个 @font-face' : '缺失']
+            ['分片 / 体积', slices.length + ' 个 · ' + formatSize(data.totalSize)],
+            ['站点字符', data.chars.total + '（汉字 ' + data.chars.cjk + '）'],
+            ['CSS', data.css ? formatSize(data.css.size) + ' · ' + data.css.faces + ' 规则' : '缺失']
           ].forEach(function (pair) {
-            var item = el('span');
-            item.appendChild(el('span', null, pair[0] + '：'));
-            item.appendChild(el('b', null, String(pair[1])));
-            summary.appendChild(item);
+            var card = el('div', 'stat-card');
+            card.appendChild(el('div', 'stat-label', pair[0]));
+            card.appendChild(el('div', 'stat-value', String(pair[1])));
+            statsBox.appendChild(card);
           });
 
           tableBox.innerHTML = '';
           if (!slices.length) {
-            tableBox.appendChild(el('p', 'image-hint', 'source/fonts/JetBrainsMapleMono/ 里没有分片，先点「重新生成子集」。'));
+            tableBox.appendChild(el('p', 'empty', 'source/fonts/JetBrainsMapleMono/ 里没有分片，先点「重新生成子集」。'));
           } else {
             var table = el('table', 'font-table');
             var thead = el('tr');
@@ -2166,43 +3142,52 @@
           }
         })
         .catch(function (err) {
-          summary.textContent = '读取失败：' + err.message;
+          statsBox.textContent = '读取失败：' + err.message;
         });
     }
 
     reloadBtn.addEventListener('click', loadStatus);
 
     rebuildBtn.addEventListener('click', function () {
-      if (!window.confirm('重跑 tools/build-fonts.py，会重写 source/fonts/ 与 source/css/fonts.css（约 1~2 分钟）。继续？')) return;
-      var label = rebuildBtn.textContent;
-      rebuildBtn.disabled = true;
-      reloadBtn.disabled = true;
-      rebuildBtn.textContent = '生成中…（1~2 分钟）';
-      showOutput('正在重建字体子集，请稍等…');
-      api('/api/fonts/rebuild', { method: 'POST' })
-        .then(function (result) {
-          showOutput(result.output || '(无输出)');
-          toast(result.ok
-            ? '字体已重新生成（' + result.seconds + ' 秒），记得再点顶栏「生成站点」'
-            : '生成失败，看下面的输出', !result.ok);
-          loadStatus();
-        })
-        .catch(function (err) {
-          showOutput('失败：' + err.message);
-          toast('生成失败：' + err.message, true);
-        })
-        .then(function () {
-          rebuildBtn.disabled = false;
-          reloadBtn.disabled = false;
-          rebuildBtn.textContent = label;
-        });
+      uiConfirm(
+        '重跑 tools/build-fonts.py，会重写 source/fonts/ 与 source/css/fonts.css（约 1~2 分钟）。',
+        { title: '重新生成字体子集', okText: '开始生成' }
+      ).then(function (ok) {
+        if (!ok) return;
+        var label = rebuildBtn.textContent;
+        rebuildBtn.disabled = true;
+        reloadBtn.disabled = true;
+        rebuildBtn.textContent = '生成中…';
+        showOutput('正在重建字体子集，请稍等…');
+        api('/api/fonts/rebuild', { method: 'POST' })
+          .then(function (result) {
+            showOutput(result.output || '(无输出)');
+            toast(result.ok
+              ? '字体已重新生成（' + result.seconds + ' 秒），记得再点顶栏「生成站点」'
+              : '生成失败，看下面的输出', !result.ok);
+            loadStatus();
+          })
+          .catch(function (err) {
+            showOutput('失败：' + err.message);
+            toast('生成失败：' + err.message, true);
+          })
+          .then(function () {
+            rebuildBtn.disabled = false;
+            reloadBtn.disabled = false;
+            rebuildBtn.textContent = label;
+          });
+      });
     });
 
     loadStatus();
   }
 
+  /* ---- 视图切换 / 自动刷新 / 发布 --------------------------------------- */
+
   function render() {
     cleanupImageView();
+    app.classList.toggle('is-posts-view', state.view === 'posts');
+    updateNavBadges();
     if (state.view === 'posts') return renderPosts();
     if (state.view === 'shuoshuo') return renderShuoshuo();
     if (state.view === 'lyrics') return renderLyrics();
@@ -2222,11 +3207,10 @@
       setDirty(false);
       render();
       refreshGit();
+      refreshBadges();
     });
   }
 
-  /* 定时/窗口聚焦时检查磁盘上的文件有没有被外部修改（比如在 VSCode 里保存）。
-     有未保存的编辑就跳过，不能把用户正在写的东西冲掉。 */
   function refreshIfChanged() {
     refreshGit();
     if (state.dirty) return;
@@ -2236,7 +3220,7 @@
       state.data = data;
       lastStateJSON = json;
       render();
-    }).catch(function () { /* 服务停了就安静等待 */ });
+    }).catch(function () {});
   }
 
   window.setInterval(refreshIfChanged, 3000);
@@ -2255,13 +3239,11 @@
       ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
   }
 
-  /* 当前编辑文章的站点地址。
-     permalink 是 :year/:month/:day/:title/，:title 就是去掉 .md 的文件名，
-     所以可以直接拼出来（中文靠 encodeURIComponent）。 */
+  /* 修复：同时匹配 file 与 status，防止 _posts 与 _drafts 同名时拼错 URL */
   function currentPostUrl() {
     if (state.view !== 'posts' || !state.current) return '';
     var post = (state.data.posts || []).filter(function (p) {
-      return p.file === state.current;
+      return p.file === state.current && (p.status === 'draft') === !!state.currentDraft;
     })[0];
     if (!post) return '';
     var m = String(post.fm.date || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -2272,14 +3254,18 @@
   }
 
   document.getElementById('btn-refresh').addEventListener('click', function () {
-    if (state.dirty && !window.confirm('有未保存的改动，刷新会丢弃，继续？')) return;
-    setDirty(false);
-    reload()
-      .then(function () { toast('已刷新'); })
-      .catch(function (err) { toast('刷新失败：' + err.message, true); });
+    var proceed = state.dirty
+      ? uiConfirm('有未保存的改动，重新读取会丢弃，继续？', { title: '重新读取', okText: '丢弃并刷新', danger: true })
+      : Promise.resolve(true);
+    proceed.then(function (ok) {
+      if (!ok) return;
+      setDirty(false);
+      reload()
+        .then(function () { toast('已重新读取'); })
+        .catch(function (err) { toast('读取失败：' + err.message, true); });
+    });
   });
 
-  /* 站内预览：确保 hexo server 在跑，然后打开当前文章页面 */
   function openSitePreview() {
     api('/api/site-status')
       .then(function (status) {
@@ -2302,20 +3288,25 @@
     if (!btn) return;
     var next = btn.dataset.view;
     if (next === state.view) return;
-    if (!confirmLeave()) return;
-    state.view = next;
-    state.current = null;
-    state.saveHandler = null;
-    Array.prototype.forEach.call(this.querySelectorAll('button'), function (b) {
-      b.classList.toggle('is-active', b === btn);
+    var nav = this;
+    confirmLeave().then(function (ok) {
+      if (!ok) return;
+      state.view = next;
+      state.current = null;
+      state.currentDraft = false;
+      state.saveHandler = null;
+      Array.prototype.forEach.call(nav.querySelectorAll('button'), function (b) {
+        b.classList.toggle('is-active', b === btn);
+      });
+      syncViewUrl();
+      setDirty(false);
+      render();
     });
-    syncViewUrl();
-    setDirty(false);
-    render();
   });
 
   document.getElementById('btn-generate').addEventListener('click', function () {
     var btn = this;
+    var label = btn.textContent;
     btn.disabled = true;
     btn.textContent = '生成中…';
     api('/api/generate', { method: 'POST' })
@@ -2326,11 +3317,10 @@
       .catch(function (err) { toast('生成失败：' + err.message, true); })
       .then(function () {
         btn.disabled = false;
-        btn.textContent = '重新生成';
+        btn.textContent = label;
       });
   });
 
-  /* 顶栏「本地」：和编辑器里的站点预览一样，没启动就拉起来再打开 */
   document.getElementById('btn-local').addEventListener('click', function () {
     openSitePreview();
   });
@@ -2341,28 +3331,38 @@
   });
 
   document.getElementById('btn-publish').addEventListener('click', function () {
-    var message = window.prompt('提交说明（留空用默认）', '更新博客内容');
-    if (message === null) return;
     var btn = this;
-    btn.disabled = true;
-    btn.textContent = '发布中…';
-    api('/api/publish', { method: 'POST', body: { message: message } })
-      .then(function (result) {
-        /* 别一律说「已推送」：pushed=false 表示本来就没东西可推 */
-        if (result.pushed) toast('已推送，1~2 分钟后上线', false);
-        else toast('没有需要提交的改动，已是最新', false);
-        console.log(result.output);
-        refreshGit();
-      })
-      .catch(function (err) {
-        toast('发布失败：' + err.message, true);
-        console.error('发布失败：', err);
-        refreshGit();
-      })
-      .then(function () {
-        btn.disabled = false;
-        btn.textContent = '发布';
-      });
+    var files = (state.git && state.git.files) || [];
+    var ahead = (state.git && state.git.ahead) || 0;
+    var desc = '将执行 git add -A + commit + push，触发 GitHub Pages 与 Cloudflare 自动部署。';
+    if (ahead && !files.length) desc = '当前有 ' + ahead + ' 个本地提交待推送（工作区干净），确认后将直接 push。';
+
+    uiPrompt(desc, '更新博客内容', {
+      title: '发布到线上',
+      placeholder: '提交说明（留空用默认）',
+      okText: '确认发布',
+      files: files
+    }).then(function (message) {
+      if (message === null) return;
+      btn.disabled = true;
+      btn.textContent = '发布中…';
+      api('/api/publish', { method: 'POST', body: { message: message } })
+        .then(function (result) {
+          if (result.pushed) toast('已推送，1~2 分钟后上线', false);
+          else toast('没有需要提交的改动，已是最新', false);
+          console.log(result.output);
+          refreshGit();
+        })
+        .catch(function (err) {
+          toast('发布失败：' + err.message, true);
+          console.error('发布失败：', err);
+          refreshGit();
+        })
+        .then(function () {
+          btn.disabled = false;
+          btn.textContent = '发布';
+        });
+    });
   });
 
   document.addEventListener('keydown', function (e) {
@@ -2373,7 +3373,6 @@
       return;
     }
 
-    /* Esc 退出全屏预览 */
     if (e.key === 'Escape') {
       var wrap = document.querySelector('.body-wrap.is-fullscreen');
       if (!wrap) return;
@@ -2382,6 +3381,11 @@
       if (pv) pv.classList.remove('is-open');
       var body = wrap.querySelector('.body');
       if (body) body.classList.remove('is-half');
+      var splitBtn = wrap.querySelector('.editor-bar-right .btn');
+      if (splitBtn) {
+        splitBtn.classList.remove('is-active');
+        splitBtn.textContent = '分屏预览';
+      }
     }
   });
 
@@ -2393,11 +3397,9 @@
 
   /* ---- 启动 -------------------------------------------------------------- */
 
-  /* ?lightbox=/images/xxx.png 直接打开大图（调试/收藏用） */
   var bootLightbox = new URLSearchParams(window.location.search).get('lightbox');
   if (bootLightbox) openLightbox(bootLightbox);
 
-  /* 地址栏带了 view 时，把对应按钮点亮 */
   Array.prototype.forEach.call(document.querySelectorAll('#views button'), function (btn) {
     btn.classList.toggle('is-active', btn.dataset.view === state.view);
   });

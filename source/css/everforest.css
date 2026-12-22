@@ -18,7 +18,7 @@
  *   一、暗色模式 (Everforest hard dark)
  *   二、亮色模式 (Everforest hard light)
  *   三、语法高亮（代码块内）
- *   四、细节微调
+ *   四 ~ 十七、细节微调（标签、代码块、目录、分隔线、壁纸层等）
  * ========================================================================= */
 
 
@@ -45,9 +45,10 @@ html[data-theme='dark'] {
   --ef-blue:    #7fbbb3;
   --ef-purple:  #d699b6;
 
-  /* 亚克力卡片底：bg1 的半透明版，壁纸从卡片后透出（见第十五节）。
+  /* 亚克力卡片底：bg1 的半透明版，壁纸从卡片后透出（见第十七节）。
      alpha 别低于 .68 —— 正文 #d3c6aa 压在海浪高光上会糊。 */
-  --ef-glass:   rgba(46, 56, 60, .72);
+  --ef-glass:       rgba(46, 56, 60, .72);
+  --ef-fg-on-green: #2d353b;   /* 强调色底上的文字（暗色：深灰） */
 
   /* ---- 1.2 全局 ------------------------------------------------------ */
   --global-bg:            var(--ef-bg0);
@@ -177,7 +178,7 @@ html:root:not([data-theme='dark']) {
   --ef-bg0:     #fffbef;   /* 一级背景：页面 */
   --ef-bg1:     #f8f5e4;   /* 二级面板 */
   --ef-bg2:     #f2efdf;
-  --ef-bg3:     #edeada;
+  --ef-bg3:     #d6d0b8;   /* 亮色描边加深一档（原 #edeada 在米白玻璃上几乎隐形） */
   --ef-fg:      #5c6a72;
   --ef-grey0:   #a6b0a0;
   --ef-grey1:   #939f91;
@@ -191,7 +192,8 @@ html:root:not([data-theme='dark']) {
   --ef-purple:  #df69ba;
 
   /* 亚克力卡片底：bg1 (#f8f5e4) 的半透明版 */
-  --ef-glass:   rgba(248, 245, 228, .74);
+  --ef-glass:       rgba(248, 245, 228, .74);
+  --ef-fg-on-green: #fffbef;   /* 强调色底上的文字（亮色：米白，提升对比度） */
 
   /* ---- 2.2 全局 ------------------------------------------------------ */
   --global-bg:            var(--ef-bg0);
@@ -558,7 +560,7 @@ html #aside-content .card-info #card-info-btn:hover i,
 html .layout .pagination > *:not(.space):hover,
 html .container .btn-beautify:hover,
 html .tag-cloud-list a:hover {
-  color: #2d353b;   /* fg_on_green —— 强调色底上的文字 */
+  color: var(--ef-fg-on-green);   /* fg_on_green —— 强调色底上的文字 */
 }
 
 /* ---- 4.10 标签：用 Everforest 的七种强调色轮转 ------------------------- */
@@ -579,9 +581,9 @@ html #aside-content .card-tag-cloud a:nth-child(7n+5) { color: var(--ef-aqua) !i
 html #aside-content .card-tag-cloud a:nth-child(7n+6) { color: var(--ef-blue) !important; }
 html #aside-content .card-tag-cloud a:nth-child(7n+7) { color: var(--ef-purple) !important; }
 
-/* 标签页：背景 = 同一套七色，文字统一用 fg_on_green（深色底上对比才够） */
+/* 标签页：背景 = 同一套七色，文字统一用 fg_on_green */
 html .tag-cloud-list a {
-  color: #2d353b !important;
+  color: var(--ef-fg-on-green) !important;
   transition: filter .2s, transform .2s;
 }
 html .tag-cloud-list a:nth-child(7n+1) { background-color: var(--ef-red) !important; }
@@ -707,7 +709,7 @@ html #aside-content #card-toc .toc-content .toc-link {
 /* 当前所在章节：绿色胶囊 + 深色文字 */
 html #aside-content #card-toc .toc-content .toc-link.active {
   background-color: var(--ef-green);
-  color: #2d353b;   /* fg_on_green —— 强调色底上的文字 */
+  color: var(--ef-fg-on-green);   /* fg_on_green —— 强调色底上的文字 */
   font-weight: 600;
 }
 
@@ -970,7 +972,7 @@ html .hide-block > .hide-button {
 html .hide-inline > .hide-button:hover,
 html .hide-block > .hide-button:hover {
   background: var(--ef-green);
-  color: #2d353b;   /* fg_on_green */
+  color: var(--ef-fg-on-green);   /* fg_on_green */
 }
 
 
@@ -1023,7 +1025,7 @@ html .search-dialog hr:before {
 }
 
 
-/* ---- 十六、搜索弹窗的关闭按钮 ------------------------------------------
+/* ---- 十五·二、搜索弹窗的关闭按钮 ---------------------------------------
  * 主题给 `.search-close-button` 写死了 #858585（中性灰）。灰色小图标压在
  * 深色背景上时，子像素抗锯齿会带出蓝紫彩边，看着像「渐变色」。
  * 这里换成色板里的灰绿（grey2），hover 变强调绿，与其他图标一致。 */

@@ -108,6 +108,10 @@
     box.hidden = false;
     btn.classList.add('is-open');
 
+    /* 加载态提示：Giscus 脚本从海外拉取通常需要 1~3 秒，避免展开后先一片空白 */
+    var loadingTip = el('p', 'feed-comment-loading', '正在加载评论…');
+    box.appendChild(loadingTip);
+
     var script = document.createElement('script');
     script.src = 'https://giscus.app/client.js';
     script.setAttribute('data-repo', GISCUS_CONFIG.repo);
@@ -123,6 +127,22 @@
     script.setAttribute('data-lang', 'zh-CN');
     script.setAttribute('crossorigin', 'anonymous');
     script.async = true;
+
+    /* 监听 iframe 挂载完成后移除加载提示 */
+    if (window.MutationObserver) {
+      var obs = new window.MutationObserver(function () {
+        var iframe = box.querySelector('iframe.giscus-frame');
+        if (!iframe) return;
+        obs.disconnect();
+        iframe.addEventListener('load', function () {
+          if (loadingTip.parentNode) loadingTip.remove();
+        });
+        window.setTimeout(function () {
+          if (loadingTip.parentNode) loadingTip.remove();
+        }, 5000);
+      });
+      obs.observe(box, { childList: true, subtree: true });
+    }
 
     box.appendChild(script);
     openComment = { box: box, btn: btn, key: item.key };
@@ -216,8 +236,9 @@
       thumb.href = item.url;
       var img = el('img');
       img.src = item.cover;
-      img.alt = '';
+      img.alt = item.title || '';
       img.loading = 'lazy';
+      img.decoding = 'async';
       thumb.appendChild(img);
       card.appendChild(thumb);
     }
@@ -228,20 +249,75 @@
     return card;
   }
 
-  /* 图片点击放大：主题只在页面加载时遍历一次图片并包上 <a data-fancybox>，
-     而我们的卡片是 fetch 之后才插进去的，赶不上那一趟，所以每次重绘后
-     手动调一次主题的 loadLightbox。 */
+  /* 首页动态卡片：图片灯箱 + 代码块工具栏（语言标签 / 复制按钮）。
+     注：Butterfly 的 addHighlightTool 是闭包私有函数（不在 window.btf 上），
+     这里直接给 figure.highlight 补齐轻量的工具栏与复制逻辑。 */
+  function bindCodeTools(container) {
+    var blocks = container.querySelectorAll('figure.highlight');
+    blocks.forEach(function (fig) {
+      if (fig.querySelector('.highlight-tools')) return;
+      var cls = (fig.className || '').replace(/\bhighlight\b/g, '').trim().split(/\s+/)[0] || '';
+      var langLabel = cls || 'code';
+
+      var tools = el('div', 'highlight-tools');
+      tools.appendChild(el('div', 'code-lang', langLabel));
+
+      var notice = el('div', 'copy-notice');
+      var copyBtn = el('i', 'fas fa-paste copy-button');
+      copyBtn.title = '复制代码';
+      copyBtn.setAttribute('aria-label', '复制代码');
+      copyBtn.addEventListener('click', function () {
+        var codeNode = fig.querySelector('td.code pre') || fig.querySelector('pre');
+        var text = codeNode ? codeNode.textContent : '';
+        function flash(msg) {
+          notice.textContent = msg;
+          notice.style.opacity = '1';
+          window.setTimeout(function () { notice.style.opacity = '0'; }, 1200);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { flash('复制成功'); }, function () { flash('复制失败'); });
+        } else {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand('copy'); flash('复制成功'); } catch (e) { flash('复制失败'); }
+          ta.remove();
+        }
+      });
+      tools.appendChild(notice);
+      tools.appendChild(copyBtn);
+      fig.insertBefore(tools, fig.firstChild);
+    });
+  }
+
   function bindLightbox(container) {
-    if (!window.btf || typeof window.btf.loadLightbox !== 'function') return;
-    var imgs = container.querySelectorAll('img:not(.no-lightbox)');
-    if (imgs.length) window.btf.loadLightbox(imgs);
+    if (window.btf && typeof window.btf.loadLightbox === 'function') {
+      var imgs = container.querySelectorAll('img:not(.no-lightbox)');
+      if (imgs.length) window.btf.loadLightbox(imgs);
+    }
+    bindCodeTools(container);
   }
 
   /* ---- 渲染 -------------------------------------------------------------- */
   function render(items) {
     if (!items.length) return;
 
-    var state = { filter: 'all' };
+    var validKinds = ['all', 'post', 'note', 'shuoshuo'];
+    var initialKind = new URLSearchParams(window.location.search).get('kind') || 'all';
+    if (validKinds.indexOf(initialKind) === -1) initialKind = 'all';
+    if (initialKind !== 'all' && !items.some(function (it) { return it.kind === initialKind; })) {
+      initialKind = 'all';
+    }
+    var state = { filter: initialKind };
+
+    function syncFilterUrl() {
+      var params = new URLSearchParams(window.location.search);
+      if (state.filter === 'all') params.delete('kind');
+      else params.set('kind', state.filter);
+      var qs = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : ''));
+    }
 
     mount.innerHTML = '';
     mount.classList.add('home-split');
@@ -314,13 +390,14 @@
       btn.type = 'button';
       btn.appendChild(document.createTextNode(def.label));
       btn.appendChild(el('span', 'home-filter-count', String(count)));
-      if (def.key === 'all') btn.classList.add('is-active');
+      if (def.key === state.filter) btn.classList.add('is-active');
 
       btn.addEventListener('click', function () {
         state.filter = def.key;
         Object.keys(filterBtns).forEach(function (k) {
           filterBtns[k].classList.toggle('is-active', k === def.key);
         });
+        syncFilterUrl();
         paintFeed();
       });
 
@@ -328,10 +405,7 @@
       filters.appendChild(btn);
     });
 
-    side.appendChild(filters);
-
-    /* 注：搜索框 / 分类入口 / 底部快捷链接已按用户要求移除，
-       只保留「作者卡 + 公告板 + 筛选」。 */
+    /* 注：筛选条直接挂到中栏顶部，避免先挂 side 再挪到 main 的多余 DOM 操作 */
 
     /* ===== 中栏 ===== */
     var feed = el('div', 'home-feed');

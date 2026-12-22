@@ -1,39 +1,92 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>呜云 · 博客管理</title>
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('admin-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+      }
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/fonts.css">
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/JetBrainsMapleMono/400-latin.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="/fonts/JetBrainsMapleMono/400-han-site.woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/preview/katex.min.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">呜云<span>· 管理</span></div>
-    <nav class="views" id="views">
-      <button type="button" data-view="posts" class="is-active">文章</button>
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>呜云<span class="brand-sub"> · 管理</span></span>
+    </div>
+
+    <nav class="views" id="views" aria-label="管理视图">
+      <button type="button" data-view="posts" class="is-active">文章<span class="nav-badge" data-badge="posts"></span></button>
       <button type="button" data-view="shuoshuo">说说</button>
       <button type="button" data-view="lyrics">歌曲</button>
-      <button type="button" data-view="images">图片</button>
+      <button type="button" data-view="images">图片<span class="nav-badge" data-badge="images"></span></button>
       <button type="button" data-view="link">友链</button>
       <button type="button" data-view="about">关于</button>
       <button type="button" data-view="site">公告</button>
-      <button type="button" data-view="fonts">字体</button>
+      <button type="button" data-view="fonts">字体<span class="nav-badge" data-badge="fonts"></span></button>
     </nav>
+
     <div class="actions">
       <button type="button" class="status" id="status" title="查看未发布的文件"></button>
-      <a class="btn" href="https://nitsugaoo.github.io/" target="_blank" rel="noopener" title="GitHub Pages">GH</a>
-      <a class="btn" href="https://blog.wooyun.workers.dev/" target="_blank" rel="noopener" title="Cloudflare">CF</a>
-      <button type="button" class="btn" id="btn-local" title="打开本地预览 localhost:4000（没启动会自动启动）">本地</button>
-      <button type="button" class="btn" id="btn-refresh" title="重新从磁盘读取 md / yml 文件">重新读取</button>
-      <button type="button" class="btn" id="btn-generate" title="运行 pnpm exec hexo generate">生成站点</button>
-      <button type="button" class="btn primary" id="btn-save">保存</button>
-      <button type="button" class="btn primary" id="btn-publish">发布</button>
+
+      <div class="menu-wrap">
+        <button type="button" class="btn small menu-trigger" id="btn-sites" aria-haspopup="menu" aria-expanded="false" title="打开站点或独立静态页">
+          站点
+          <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+        </button>
+        <div class="menu-panel" id="sites-menu" role="menu" hidden>
+          <button type="button" class="menu-item" id="btn-local" role="menuitem">
+            <span class="menu-item-title">本地预览</span>
+            <span class="menu-item-desc">localhost:4000（未启动会自动拉起）</span>
+          </button>
+          <div class="menu-sep"></div>
+          <a class="menu-item" href="https://nitsugaoo.github.io/" target="_blank" rel="noopener" role="menuitem">
+            <span class="menu-item-title">GitHub Pages</span>
+            <span class="menu-item-desc">nitsugaoo.github.io</span>
+          </a>
+          <a class="menu-item" href="https://blog.wooyun.workers.dev/" target="_blank" rel="noopener" role="menuitem">
+            <span class="menu-item-title">Cloudflare</span>
+            <span class="menu-item-desc">blog.wooyun.workers.dev</span>
+          </a>
+          <div class="menu-sep"></div>
+          <a class="menu-item" href="http://localhost:4000/ankicards/" target="_blank" rel="noopener" role="menuitem">
+            <span class="menu-item-title">记忆卡 /ankicards/</span>
+            <span class="menu-item-desc">本地独立静态页</span>
+          </a>
+          <a class="menu-item" href="http://localhost:4000/exercise/" target="_blank" rel="noopener" role="menuitem">
+            <span class="menu-item-title">数分练习 /exercise/</span>
+            <span class="menu-item-desc">本地独立静态页</span>
+          </a>
+        </div>
+      </div>
+
+      <button type="button" class="btn small icon-btn" id="btn-refresh" title="重新从磁盘读取 md / yml 文件" aria-label="重新读取">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg>
+      </button>
+
+      <button type="button" class="btn small icon-btn" id="btn-theme" title="切换暗色 / 亮色主题" aria-label="切换主题"></button>
+
+      <button type="button" class="btn small" id="btn-generate" title="运行 pnpm exec hexo generate">生成站点</button>
+
+      <div class="action-group">
+        <button type="button" class="btn small primary" id="btn-save" title="保存当前页面（Ctrl+S）">保存</button>
+        <button type="button" class="btn small" id="btn-publish" title="git add -A + commit + push">发布</button>
+      </div>
     </div>
   </header>
 
   <main id="app"></main>
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="/app.js"></script>
 </body>

@@ -13,7 +13,7 @@
 
 'use strict';
 
-const { rewriteImages } = require('./img-thumb.js');
+const { rewriteImages, thumbOf } = require('./img-thumb.js');
 const { groupSections } = require('./img-group.js');
 
 /* HTML → 纯文本：文章库的「搜正文」要用。
@@ -45,7 +45,8 @@ function postEntry(post) {
        没提交过的文件会回退成 date */
     updated: (post.updated || post.date).format('YYYY-MM-DD'),
     ts: post.date.valueOf(),
-    cover: post.cover || '',
+    /* 列表封面优先走缩略图（缺失时回退原图），避免首页下载数 MB 原图 */
+    cover: (post.cover && thumbOf(post.cover)) || post.cover || '',
     description: post.description || '',
     path: post.categories.toArray().map(function (cat) { return cat.name; }),
     tags: post.tags.toArray().map(function (tag) { return tag.name; })
@@ -71,6 +72,42 @@ hexo.extend.generator.register('library_and_feed', function (locals) {
   var feed = published.map(postEntry);
 
   (locals.data.shuoshuo || []).forEach(function (item) {
+    /* ---- 说说完整渲染管线（对齐 themes/butterfly/scripts/helpers/page.js 的 shuoshuoFN）----
+       必须过 before_post_render（highlight.js 代码高亮 + img-path + img-group）、
+       标签插件与 markdown，再还原 <hexoPostRenderCodeBlock>，最后补 rewriteImages 兜底。 */
+    const mockPost = {
+      content: String(item.content || ''),
+      source: item.source || '',
+      full_source: '',
+      path: 'shuoshuo/',
+      layout: item.layout || 'post',
+      raw: String(item.content || ''),
+      draft: false,
+      published: true
+    };
+    try {
+      hexo.execFilterSync('before_post_render', mockPost, { context: hexo });
+    } catch (e) {
+      /* 过滤器报错时退回原文本继续走 Markdown */
+    }
+    var rendered = mockPost.content;
+
+    var codeBlocks = [];
+    rendered = rendered.replace(/<hexoPostRenderCodeBlock>([\s\S]*?)<\/hexoPostRenderCodeBlock>/g, function (_, c) {
+      codeBlocks.push(c);
+      return '<!--CODEBLOCK_' + (codeBlocks.length - 1) + '-->';
+    });
+
+    try {
+      rendered = hexo.extend.tag.env.renderString(rendered, {});
+    } catch (e) {
+      /* 标签插件解析失败时退回纯 Markdown */
+    }
+
+    rendered = hexo.render.renderSync({ text: rendered, engine: 'markdown' });
+    rendered = rendered.replace(/<!--CODEBLOCK_(\d+)-->/g, function (_, i) { return codeBlocks[+i]; });
+    rendered = rewriteImages(rendered, { layout: item.layout });
+
     var dateStr = String(item.date || '');
     feed.push({
       kind: 'shuoshuo',
@@ -79,14 +116,7 @@ hexo.extend.generator.register('library_and_feed', function (locals) {
          这里统一成 "YYYY-MM-DD HH:mm" 好看一些 */
       date: dateStr.slice(0, 16).replace('T', ' '),
       ts: Date.parse(dateStr) || 0,
-      /* 说说正文要渲染成 HTML：支持 Markdown、图片、Hexo 标签。
-         「连续图片行」先过 groupSections 换成带缩略图的图片组（与主题
-         /shuoshuo/ 页走的是同一个函数），再用 rewriteImages 兵一道
-         「文字 + 行内图片」这类没分组的图。 */
-      html: rewriteImages(hexo.render.renderSync({
-        text: groupSections(item.content || '', item.layout),
-        engine: 'markdown'
-      })),
+      html: rendered,
       tags: item.tags || []
     });
   });

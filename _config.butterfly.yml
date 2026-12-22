@@ -11,8 +11,8 @@
 
 nav:
   # Navigation bar logo image
-  logo:
-  display_title: true
+  logo: /img/logo-dark.svg
+  display_title: false
   display_post_title: true
   # Whether to fix navigation bar
   fixed: true
@@ -266,7 +266,7 @@ footer:
     since: 2025
   # Copyright of theme and framework
   copyright:
-    enable: true
+    enable: false
     version: true
   custom_text:
 

@@ -299,9 +299,11 @@ function serveFile(res, file) {
     return;
   }
   const ext = path.extname(file).toLowerCase();
+  const isFont = ext === '.woff2';
   res.writeHead(200, {
     'Content-Type': MIME[ext] || 'application/octet-stream',
-    'Cache-Control': 'no-store'
+    /* 字体文件走长缓存（内容不变不重下），避免每次刷新闪烁回系统字体；HTML/JS/CSS 仍禁用缓存 */
+    'Cache-Control': isFont ? 'public, max-age=86400' : 'no-store'
   });
   fs.createReadStream(file).pipe(res);
 }
@@ -329,6 +331,15 @@ const server = http.createServer(async function (req, res) {
     if (method === 'GET' && pathname.startsWith('/preview/katex-fonts/')) {
       const name = path.basename(pathname);
       return serveFile(res, path.join(CSS_DIR, 'katex-fonts', name));
+    }
+
+    /* 主站字体（JetBrains Maple Mono 子集分片）：让管理页与主站保持同一视觉语言 */
+    if (method === 'GET' && pathname === '/fonts.css') {
+      return serveFile(res, path.join(CSS_DIR, 'fonts.css'));
+    }
+    if (method === 'GET' && pathname.startsWith('/fonts/JetBrainsMapleMono/')) {
+      const name = path.basename(pathname);
+      return serveFile(res, path.join(ROOT, 'source/fonts/JetBrainsMapleMono', name));
     }
 
     /* 预览里的图片：Markdown 写的是 /images/...、/img/...，
