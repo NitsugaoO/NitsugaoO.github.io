@@ -321,8 +321,8 @@ html #footer .footer-logo-wrap > a {
 }
 html #footer .footer-logo {
   display: block;
-  height: 76px;
-  max-width: min(340px, 78vw);
+  height: 100px;
+  max-width: min(220px, 60vw);
   width: auto;
   opacity: .96;
   transition: opacity .2s ease, transform .2s ease;
@@ -344,7 +344,7 @@ html #footer .footer-logo:hover {
     height: 6.5rem;
   }
   html #footer .footer-logo {
-    height: 52px;
+    height: 68px;
   }
 }
 

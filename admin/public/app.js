@@ -1115,6 +1115,7 @@
 
     function setPreviewOpen(open) {
       preview.classList.toggle('is-open', open);
+      bodyFlex.classList.toggle('is-split', open);
       bodyArea.classList.toggle('is-half', open);
       splitBtn.classList.toggle('is-active', open && !bodyWrap.classList.contains('is-fullscreen'));
       splitBtn.textContent = open && !bodyWrap.classList.contains('is-fullscreen') ? '收起预览' : '分屏预览';
@@ -3377,6 +3378,8 @@
       var wrap = document.querySelector('.body-wrap.is-fullscreen');
       if (!wrap) return;
       wrap.classList.remove('is-fullscreen');
+      var bf = wrap.querySelector('.body-flex');
+      if (bf) bf.classList.remove('is-split');
       var pv = wrap.querySelector('.preview');
       if (pv) pv.classList.remove('is-open');
       var body = wrap.querySelector('.body');

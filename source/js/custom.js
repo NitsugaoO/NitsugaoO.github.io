@@ -124,7 +124,7 @@
         link.title = '回到首页';
         var logo = document.createElement('img');
         logo.className = 'footer-logo no-lightbox';
-        logo.alt = '呜云の博客';
+        logo.alt = '呜云';
         logo.loading = 'lazy';
         logo.src = document.documentElement.getAttribute('data-theme') === 'dark'
           ? '/img/logo-full-dark.svg'

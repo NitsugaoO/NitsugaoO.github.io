@@ -874,6 +874,9 @@ main.is-posts-view {
   position: fixed;
   inset: 0;
   z-index: 90;
+  width: 100vw;
+  height: 100vh;      /* 必须覆盖普通态的 calc(100vh - var(--topbar-h) - 165px) */
+  min-height: 0;
   padding: 14px 16px;
   background: var(--bg0);
 }
@@ -910,6 +913,7 @@ main.is-posts-view {
   flex: 1 1 auto;
   gap: 10px;
   min-height: 0;
+  overflow: hidden;
 }
 
 .body {
@@ -924,6 +928,7 @@ main.is-posts-view {
   font-size: 13.5px;
   line-height: 1.75;
   resize: none;
+  overflow: auto;
 }
 .body:focus { outline: none; border-color: var(--green); }
 .body.is-half { flex: 1 1 0; }
@@ -940,8 +945,19 @@ main.is-posts-view {
   background: var(--bg0);
   line-height: 1.75;
 }
+/* 全屏时底部预览高度吃满剩余视口，并用 grid 严格 50/50 分列防内容撑偏 */
+.body-flex.is-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
 .preview.is-open { display: block; }
 .preview img { max-width: 100%; border-radius: var(--radius-sm); }
+.preview table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
 .preview pre {
   padding: 10px 12px;
   border-radius: var(--radius-sm);
