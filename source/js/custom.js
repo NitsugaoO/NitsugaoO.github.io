@@ -852,6 +852,41 @@
     }, 1200);
   }
 
+  /* ---- 10. 目录序号开关（默认隐藏，状态存 localStorage） ---------------- */
+  function initTocNumberToggle() {
+    var toc = document.querySelector('#aside-content #card-toc');
+    if (!toc || !toc.querySelector('.toc-number')) return;
+    var headline = toc.querySelector('.item-headline');
+    if (!headline || headline.querySelector('.toc-number-toggle')) return;
+
+    var KEY = 'wooyun-toc-number';
+    var show = false;
+    try { show = window.localStorage.getItem(KEY) === '1'; } catch (e) {}
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toc-number-toggle';
+    btn.textContent = '#';
+
+    function apply() {
+      toc.classList.toggle('show-toc-number', show);
+      btn.classList.toggle('is-active', show);
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      btn.title = show ? '隐藏目录序号' : '显示目录序号';
+    }
+
+    btn.addEventListener('click', function () {
+      show = !show;
+      try { window.localStorage.setItem(KEY, show ? '1' : '0'); } catch (e) {}
+      apply();
+    });
+
+    apply();
+    var percent = headline.querySelector('.toc-percentage');
+    if (percent) headline.insertBefore(btn, percent);
+    else headline.appendChild(btn);
+  }
+
   /* ---- 入口 ------------------------------------------------------------- */
   function init() {
     linkAuthorName();
@@ -861,6 +896,7 @@
     linkMetaToLibrary();
     linkSiteDataToLibrary();
     initNavLogo();
+    initTocNumberToggle();
     whenReady('#aside-content', placeLyricsCard);
     preloadOppositeWallpaper();
   }

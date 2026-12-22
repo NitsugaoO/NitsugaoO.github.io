@@ -734,6 +734,45 @@ html #aside-content #card-toc .toc-percentage {
   font-style: normal;
 }
 
+/* 目录序号默认隐藏；点目录卡片右上角 `#` 开关即可随时显隐（记住偏好） */
+html #aside-content #card-toc .item-headline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+html #aside-content #card-toc .item-headline > span:nth-of-type(1) {
+  margin-right: auto;
+}
+html #aside-content #card-toc .toc-number-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ef-grey1);
+  font-family: var(--ef-mono);
+  font-size: .82em;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+html #aside-content #card-toc .toc-number-toggle:hover {
+  background: var(--ef-bg2);
+  color: var(--ef-fg);
+}
+html #aside-content #card-toc .toc-number-toggle.is-active {
+  background: var(--ef-bg2);
+  border-color: var(--ef-bg3);
+  color: var(--ef-green);
+}
+html #aside-content #card-toc:not(.show-toc-number) .toc-content .toc-number {
+  display: none;
+}
+
 
 /* ============================================================================
  * 九、次要信息文字统一
