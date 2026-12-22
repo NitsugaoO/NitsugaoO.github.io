@@ -1,6 +1,6 @@
 # 博客状态
 
-updated: 2026-12-15 · code: `1a8f9e4`（最后一次改动站点代码/配置的提交）
+updated: 2026-12-23 · code: `f54dd32`（最后一次改动站点代码/配置的提交；工作区另有 6 个未提交改动：管理页预览分屏/全屏修正 + 页脚 `呜云` Logo）
 > 判据：`git log -1 --format=%h -- admin tools scripts source/css source/js source/exercise source/ankicards source/wangan-cards _config.yml _config.butterfly.yml`
 > （不含整个 `source`：只改文章/说说/图片的内容提交不算代码变动，早期判据会误报。
 > `source/exercise` 在判据里，是因为它的 `data.js` 会随题库重新构建而变。）
@@ -29,14 +29,40 @@ updated: 2026-12-15 · code: `1a8f9e4`（最后一次改动站点代码/配置�
 - 图片 / 视频：md 正文写相对路径 `../images/xxx`、`../videos/xxx`（`scripts/img-path.js`
   渲染时转 `/images/xxx`、`/videos/xxx`）；front-matter 的 `cover` / `avatar` 必须写绝对 `/images/xxx`
 - **列表图片一律走缩略图**：`tools/make-thumbs.py` → `source/images/thumbs/*.webp`
-  （长边 1000 / q82；现在 59 张 / 3.1 MB）。原图是手机原图（最大 6144×8192 / 17 MB），
+  （长边 1000 / q82；现在 61 张 / 3.2 MB）。原图已批量压至长边 2400px / JPEG q85（99.0 MB → 15.8 MB；
+  原最大 6144×8192 / 17 MB → 1800×2400 / 0.84 MB ← 已被 12-22 压缩取代），
   一条 9 张图的说说 61 MB → 首页现在 ≈ 1.4 MB。灯箱点开仍是原图
 - **图片组按张数分档**：1 张完整显示 / 2 张两列 / 3 张三列 / 4 张 2×2 / 5 张以上九宫格
-  （见 `custom.css` 第十一节）。`:has()` 数张数那套已删，改成渲染期加 `.ph-imgs--N` class
+  （见 `custom.css` 第十一节）；已支持轻巧版自定义 DSL（`rows:1,2,3` + `ratio:auto|1/1|4/3|3/4|16/9|3/2` +
+  单图 `object-position` 焦点），文章里可用前置注释 `<!-- layout: ... -->` 指定。`:has()` 数张数那套已删，
+  改成渲染期加 `.ph-imgs--N` / `.ph-rows` class
 - 本地管理页：`pnpm admin` → `http://127.0.0.1:5173`（文章 / 说说 / 歌单 / 图片 / 字体，
   顶栏区分 未保存 / 已保存未发布 / 已同步，可发布）。单张图片上限 **17 MB** ——
   `server.js` 的 `MAX_BODY_CHARS`（24 MB 字符 ≈ 17 MB 文件）与 `content.js` 的 `MAX_IMAGE_BYTES`
   **必须一起改**，只改一边不生效
+- 最近完成（12-22~23，`16c7a2f` / `f54dd32` + 工作区未提交 6 文件）：**管理页全面翻新 + 主站体检优化 + Logo / 自由排图器 / 目录序号开关**
+  - **管理页 UI 翻新**（`admin/`）：接入主站 `JetBrains Maple Mono`（`/fonts.css` + `.woff2` 缓存 `max-age=86400` + preload）
+    与 Everforest hard 暗/亮双主题；顶栏收敛为视图徽章 +「站点 ▾」下拉（含 `/ankicards/`、`/exercise/`）；
+    文章左列表 sticky 独立滚动、右侧整页自然滚动 + 元信息默认折叠 + 工具条（插图/链接/代码块/分屏预览/全屏预览）；
+    歌曲紧凑行按需展开、图片等高卡片 + 引用折叠 + 大图预览、友链两行卡片支持上下调序；
+    全部 `prompt/confirm` 换成自定义 `.modal`；修复 `currentPostUrl()` 未匹配 `currentDraft` 与「生成站点」文案不一致；
+    工作区待提交：修复全屏预览高度被普通态覆盖、分屏改 `grid` 严格 50/50（`admin/public/{app.js,style.css}`）
+  - **主站体验与性能**：
+    - 亮色模式 `--ef-bg3` 加深 `#edeada` → `#d6d0b8`，新增 `--ef-fg-on-green`（暗 `#2d353b` / 亮 `#fffbef`）
+      替代 14 处硬编码 `#2d353b`；补充 `prefers-reduced-motion`；清理 `songs.js` 死函数与 `everforest.css` 重复节号
+    - 首页封面 `feed.json` 改走 `thumbOf()`（省 ~3.5 MB）；`search.xml` 改 `format: striptags`（4.4 MB → 309 KB）；
+      `wrangler.jsonc` 启用 `"not_found_handling": "404-page"`；页脚关闭框架/主题版本行（`footer.copyright.enable: false`）
+    - 26 张超大原图压缩（99.0 MB → 15.8 MB）并重跑缩略图（61 张 / 3.2 MB）；`source/fonts` 子集已重建
+    - 首页说说补齐与 `/shuoshuo/` 一致的完整 Markdown/高亮渲染管线（`scripts/library-data.js`），
+      `home.js` 补 `bindCodeTools()` 复制按钮、筛选状态同步 `?kind=`、Giscus 展开加载提示；
+      `custom.js` 复用 `window.__homeData` 去重 `/site.json` 请求
+    - **歌词跨页续播**：`sessionStorage['wooyun-lyrics-state-v1']` 持久化曲目、进度与播放/暂停状态（同标签页不切歌）
+    - **目录序号开关**（`f54dd32`）：默认隐藏 `.toc-number`，标题栏右侧新增 `#` 按钮按需显隐并存 `localStorage['wooyun-toc-number']`
+    - **轻巧版自由排图器**：`scripts/img-group.js` 新增 `rows:` / `ratio:auto`（纯 JS 读图宽高）/ 焦点 `object-position` DSL，
+      管理页说说与文章编辑器新增拖拽排图器弹窗
+    - **艺术字 Logo**：顶栏改用 `source/img/logo-{dark,light}.svg`（精简横幅 `呜云の博客`，固定 `60px` 高度防滚动错位，
+      `nav.display_title: false`）；页脚待提交切换为两字紧凑版 `呜云`（`source/img/logo-full-{dark,light}.svg`，
+      来自 `呜云.svg`，100px 高，居中置于版权上方）
 - 最近完成（12-15，`1a8f9e4`）：**通用记忆卡 `/ankicards/`（Anki 导入/导出 + Everforest 双主题 + 公开卡组分享）**
   - 由原 `/wangan-cards/` 单文件升级为多卡组通用静态应用 `source/ankicards/`（Everforest hard 暗/亮双主题；暂不入顶栏菜单），
     `/wangan-cards/` 保留为兼容跳转页（携带 `?sync=` 参数自动跳往 `/ankicards/?deck=wangan`）
@@ -96,8 +122,7 @@ updated: 2026-12-15 · code: `1a8f9e4`（最后一次改动站点代码/配置�
 
 ## 未完成
 
-- **亮色模式卡片边框几乎看不见**：`--ef-bg3`（#edeada）在米白玻璃 + 浅色壁纸上对比太弱；
-  修法待定（亮色单独加深一档 / 换更明显的边框色 / 保持现状），落点 `everforest.css` 的 `--ef-bg3`。
+无。（原「亮色模式卡片边框几乎看不见」← 已通过亮色 `--ef-bg3: #d6d0b8` 与 `--ef-fg-on-green` 解决，2026-12-22。）
 
 ## 入口
 
