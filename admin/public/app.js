@@ -613,6 +613,12 @@
     addDraft.type = 'button';
     addDraft.addEventListener('click', function () { createPost(true); });
     headActions.appendChild(addDraft);
+
+    var importBtn = el('button', 'btn small', '导入 md');
+    importBtn.type = 'button';
+    importBtn.title = '导入本地 Markdown 文件及其中引用的本地图片';
+    importBtn.addEventListener('click', function () { openImportMdModal(); });
+    headActions.appendChild(importBtn);
     head.appendChild(headActions);
     aside.appendChild(head);
 
@@ -673,6 +679,9 @@
         line.appendChild(el('span', 'status-dot ' + (isDraft ? 'draft' : 'published')));
         if (isDraft) line.appendChild(el('i', 'mini-tag draft', '草稿'));
         if (post.fm.top) line.appendChild(el('i', 'mini-tag pin', '置顶'));
+        if (post.fm.hidden) line.appendChild(el('i', 'mini-tag hidden', '隐藏'));
+        if (post.fm.hide_home) line.appendChild(el('i', 'mini-tag hide-home', '不入首页'));
+        if (post.fm.password) line.appendChild(el('i', 'mini-tag locked', '加密'));
         if (post.fm.type === 'note') line.appendChild(el('i', 'mini-tag note', '笔记'));
         line.appendChild(el('span', 'list-title-text', post.fm.title || post.file));
         btn.appendChild(line);
@@ -736,7 +745,7 @@
       isDraft ? '草稿' : '已发布'));
     titleBox.appendChild(headline);
     titleBox.appendChild(el('span', 'editor-meta',
-      '创建 ' + (fm.date || '未知') + ' · 更新 ' + (post.updated || fm.date || '未知')));
+      '文件 ' + post.file + ' · 创建 ' + (fm.date || '未知') + ' · 更新 ' + (post.updated || fm.date || '未知')));
     head.appendChild(titleBox);
 
     var tools = el('div', 'editor-tools');
@@ -747,9 +756,15 @@
     codeBtn.addEventListener('click', function () { openInVSCode(post); });
     tools.appendChild(codeBtn);
 
-    var renameBtn = el('button', 'btn small', '重命名');
+    var renameTitleBtn = el('button', 'btn small', '改标题');
+    renameTitleBtn.type = 'button';
+    renameTitleBtn.title = '只改 front-matter 里的 title（不影响 .md 文件名和文章 URL）';
+    renameTitleBtn.addEventListener('click', function () { renamePostTitle(post, titleInput, h2); });
+    tools.appendChild(renameTitleBtn);
+
+    var renameBtn = el('button', 'btn small', '改文件名');
     renameBtn.type = 'button';
-    renameBtn.title = '改 .md 文件名；文章 URL 会跟着变，旧链接会 404';
+    renameBtn.title = '只改 .md 文件名（不影响 title；无 slug 时文章 URL 会跟着变）';
     renameBtn.addEventListener('click', function () { renamePostFile(post); });
     tools.appendChild(renameBtn);
 
@@ -903,10 +918,26 @@
     }
 
     var topCb = checkbox('top', '置顶', fm.top);
+    var hideHomeCb = checkbox('hide_home', '不显示在首页', fm.hide_home);
+    var hiddenCb = checkbox('hidden', '隐藏（仅链接可见）', fm.hidden);
     var katexCb = checkbox('katex', '数学公式', fm.katex);
     var topImgCb = checkbox('top_img', '文章横幅', fm.top_img === true);
     checks.appendChild(checkRow);
     grid.appendChild(checks);
+
+    var pwdInput = el('input');
+    pwdInput.type = 'text';
+    pwdInput.value = fm.password !== undefined && fm.password !== null ? String(fm.password) : '';
+    pwdInput.placeholder = '留空不加密（防君子不防小人）';
+    pwdInput.addEventListener('input', function () { setDirty(true); syncMetaSummary(); });
+    grid.appendChild(field('阅读密码', pwdInput, '构建期加密正文，列表不泄漏正文'));
+
+    var pwdHintInput = el('input');
+    pwdHintInput.type = 'text';
+    pwdHintInput.value = fm.password_hint || '';
+    pwdHintInput.placeholder = '可选：展示给访客的密码提示';
+    pwdHintInput.addEventListener('input', function () { setDirty(true); });
+    grid.appendChild(field('密码提示', pwdHintInput, '留空则不显示提示'));
 
     var coverInput = el('input');
     coverInput.type = 'text';
@@ -1161,15 +1192,21 @@
       next.cover = coverInput.value.trim();
       next.type = typeSelect.value;
       next.top = topCb.checked;
+      next.hide_home = hideHomeCb.checked;
+      next.hidden = hiddenCb.checked;
+      next.password = pwdInput.value.trim();
+      next.password_hint = pwdHintInput.value.trim();
       next.katex = katexCb.checked;
       if (topImgCb.checked) next.top_img = true; else delete next.top_img;
       next.course = courseInput.value.trim();
       next.source = sourceInput.value.trim();
 
-      ['cover', 'type', 'course', 'source'].forEach(function (key) {
+      ['cover', 'type', 'course', 'source', 'password', 'password_hint'].forEach(function (key) {
         if (!next[key]) delete next[key];
       });
       if (!next.top) delete next.top;
+      if (!next.hide_home) delete next.hide_home;
+      if (!next.hidden) delete next.hidden;
       if (!next.katex) delete next.katex;
 
       return { fm: next, body: bodyArea.value };
@@ -1193,6 +1230,290 @@
       .then(function () { return reload(); })
       .then(function () { toast('已保存'); })
       .catch(function (err) { toast('保存失败：' + err.message, true); });
+  }
+
+  /* ---- 导入本地 Markdown（自动解析并导入其中的本地图片） ---------------- */
+  function extractLocalImageRefs(mdText) {
+    var refs = [];
+    var seen = {};
+    function add(raw) {
+      var s = String(raw || '').trim();
+      if (!s) return;
+      if (/^(https?:)?\/\//i.test(s) || /^data:/i.test(s) || /^\/(?:images|img)\//i.test(s)) return;
+      var clean = s.split('#')[0].split('?')[0];
+      if (!clean || seen[clean]) return;
+      seen[clean] = true;
+      refs.push(clean);
+    }
+
+    var text = String(mdText || '').replace(/\r\n/g, '\n');
+    /* front-matter cover */
+    var fmMatch = /^---\n([\s\S]*?)\n---/.exec(text);
+    if (fmMatch) {
+      var coverMatch = /^cover\s*:\s*["']?([^"'\n]+)["']?/m.exec(fmMatch[1]);
+      if (coverMatch) add(coverMatch[1]);
+    }
+    /* 跳过代码块 */
+    var body = fmMatch ? text.slice(fmMatch[0].length) : text;
+    body = body.replace(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g, '');
+
+    var mdImg = /!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:[^)]*)\)/g;
+    var m;
+    while ((m = mdImg.exec(body)) !== null) {
+      var target = m[1];
+      if (target.charAt(0) === '<' && target.charAt(target.length - 1) === '>') {
+        target = target.slice(1, -1);
+      }
+      add(target);
+    }
+    var htmlImg = /<img\b[^>]*?\bsrc=(["'])([^"']+)\1/gi;
+    while ((m = htmlImg.exec(body)) !== null) {
+      add(m[2]);
+    }
+    return refs;
+  }
+
+  function decodeRefSafe(ref) {
+    try { return decodeURIComponent(ref); } catch (e) { return ref; }
+  }
+
+  function fileBaseName(p) {
+    var s = String(p || '').replace(/\\/g, '/');
+    return s.split('/').pop().toLowerCase();
+  }
+
+  function normalizeRel(p) {
+    return decodeRefSafe(String(p || '').trim())
+      .replace(/\\/g, '/')
+      .replace(/^\.\//, '')
+      .replace(/^\/+/, '')
+      .toLowerCase();
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        var result = String(reader.result || '');
+        var idx = result.indexOf(',');
+        resolve(idx >= 0 ? result.slice(idx + 1) : result);
+      };
+      reader.onerror = function () { reject(new Error('读取文件失败：' + file.name)); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openImportMdModal() {
+    confirmLeave().then(function (ok) {
+      if (!ok) return;
+
+      var backdrop = el('div', 'modal-backdrop');
+      var modal = el('div', 'modal import-md-modal');
+      modal.appendChild(el('h3', 'modal-title', '导入 Markdown 文章'));
+      modal.appendChild(el('p', 'modal-desc',
+        '选择 .md 文件（可同时多选图片，或直接选整个文件夹），会自动将本地图片写入 source/images/ 并改写为站点路径。'));
+
+      var pickRow = el('div', 'import-pick-row');
+
+      var mdInput = document.createElement('input');
+      mdInput.type = 'file';
+      mdInput.accept = '.md,.markdown,text/markdown';
+      mdInput.hidden = true;
+
+      var imgsInput = document.createElement('input');
+      imgsInput.type = 'file';
+      imgsInput.accept = 'image/*';
+      imgsInput.multiple = true;
+      imgsInput.hidden = true;
+
+      var dirInput = document.createElement('input');
+      dirInput.type = 'file';
+      dirInput.webkitdirectory = true;
+      dirInput.multiple = true;
+      dirInput.hidden = true;
+
+      var pickMdBtn = el('button', 'btn', '选择 .md 文件');
+      pickMdBtn.type = 'button';
+      pickMdBtn.addEventListener('click', function () { mdInput.click(); });
+
+      var pickImgsBtn = el('button', 'btn', '补充本地图片');
+      pickImgsBtn.type = 'button';
+      pickImgsBtn.addEventListener('click', function () { imgsInput.click(); });
+
+      var pickDirBtn = el('button', 'btn', '选择文件夹');
+      pickDirBtn.type = 'button';
+      pickDirBtn.addEventListener('click', function () { dirInput.click(); });
+
+      pickRow.appendChild(pickMdBtn);
+      pickRow.appendChild(pickImgsBtn);
+      pickRow.appendChild(pickDirBtn);
+      pickRow.appendChild(mdInput);
+      pickRow.appendChild(imgsInput);
+      pickRow.appendChild(dirInput);
+      modal.appendChild(pickRow);
+
+      var draftLabel = el('label', 'check import-draft-check');
+      var draftCb = document.createElement('input');
+      draftCb.type = 'checkbox';
+      draftLabel.appendChild(draftCb);
+      draftLabel.appendChild(document.createTextNode('导入为草稿（保存到 source/_drafts/）'));
+      modal.appendChild(draftLabel);
+
+      var summary = el('div', 'import-summary');
+      summary.textContent = '尚未选择 .md 文件';
+      modal.appendChild(summary);
+
+      var actions = el('div', 'modal-actions');
+      var cancelBtn = el('button', 'btn', '取消');
+      cancelBtn.type = 'button';
+      var submitBtn = el('button', 'btn primary', '开始导入');
+      submitBtn.type = 'button';
+      submitBtn.disabled = true;
+      actions.appendChild(cancelBtn);
+      actions.appendChild(submitBtn);
+      modal.appendChild(actions);
+
+      backdrop.appendChild(modal);
+      document.body.appendChild(backdrop);
+
+      var selectedMd = null;
+      var mdText = '';
+      var refs = [];
+      var filePool = [];
+
+      function matchFileForRef(ref) {
+        var normRef = normalizeRel(ref).replace(/^(\.\.\/)+/, '');
+        var base = fileBaseName(normRef);
+        /* 优先按后缀路径匹配，再按文件名匹配 */
+        for (var i = 0; i < filePool.length; i++) {
+          var f = filePool[i];
+          var rel = normalizeRel(f.webkitRelativePath || f.name);
+          if (rel === normRef || (normRef && rel.endsWith('/' + normRef))) return f;
+        }
+        for (var j = 0; j < filePool.length; j++) {
+          if (fileBaseName(filePool[j].name) === base) return filePool[j];
+        }
+        return null;
+      }
+
+      function renderSummary() {
+        summary.innerHTML = '';
+        if (!selectedMd) {
+          summary.textContent = '尚未选择 .md 文件';
+          submitBtn.disabled = true;
+          return;
+        }
+        summary.appendChild(el('div', 'import-file-name', '文章：' + selectedMd.name));
+        if (!refs.length) {
+          summary.appendChild(el('div', 'import-ok', '未检测到本地图片引用，可直接导入。'));
+        } else {
+          var list = el('ul', 'import-ref-list');
+          var matchedCount = 0;
+          refs.forEach(function (ref) {
+            var hit = matchFileForRef(ref);
+            if (hit) matchedCount++;
+            var li = el('li', hit ? 'is-matched' : 'is-missing');
+            li.textContent = (hit ? '✓ ' : '✗ 缺失：') + ref + (hit ? ' → ' + hit.name : '');
+            list.appendChild(li);
+          });
+          summary.appendChild(el('div', matchedCount === refs.length ? 'import-ok' : 'import-warn',
+            '本地图片：已匹配 ' + matchedCount + ' / ' + refs.length + ' 张' +
+            (matchedCount < refs.length ? '（可继续点「补充本地图片」或「选择文件夹」，或直接跳过缺失图导入）' : '')));
+          summary.appendChild(list);
+        }
+        submitBtn.disabled = false;
+      }
+
+      function loadMdFile(file) {
+        selectedMd = file;
+        var reader = new FileReader();
+        reader.onload = function () {
+          mdText = String(reader.result || '');
+          refs = extractLocalImageRefs(mdText);
+          renderSummary();
+        };
+        reader.readAsText(file, 'utf-8');
+      }
+
+      mdInput.addEventListener('change', function () {
+        if (mdInput.files && mdInput.files[0]) loadMdFile(mdInput.files[0]);
+      });
+
+      imgsInput.addEventListener('change', function () {
+        if (imgsInput.files && imgsInput.files.length) {
+          Array.prototype.forEach.call(imgsInput.files, function (f) { filePool.push(f); });
+          renderSummary();
+        }
+      });
+
+      dirInput.addEventListener('change', function () {
+        if (!dirInput.files || !dirInput.files.length) return;
+        var mds = [];
+        Array.prototype.forEach.call(dirInput.files, function (f) {
+          if (/\.(md|markdown)$/i.test(f.name)) mds.push(f);
+          else if (/^image\//i.test(f.type) || /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(f.name)) {
+            filePool.push(f);
+          }
+        });
+        if (!selectedMd && mds.length) loadMdFile(mds[0]);
+        else renderSummary();
+      });
+
+      function closeModal() { backdrop.remove(); }
+      cancelBtn.addEventListener('click', closeModal);
+      backdrop.addEventListener('click', function (e) { if (e.target === backdrop) closeModal(); });
+
+      submitBtn.addEventListener('click', function () {
+        if (!selectedMd) return;
+        submitBtn.disabled = true;
+        submitBtn.textContent = '导入中…';
+
+        var matchedRefs = [];
+        refs.forEach(function (ref) {
+          var hit = matchFileForRef(ref);
+          if (hit) matchedRefs.push({ ref: ref, file: hit });
+        });
+
+        Promise.all(matchedRefs.map(function (item) {
+          return readFileAsBase64(item.file).then(function (data) {
+            return {
+              ref: item.ref,
+              name: item.file.name,
+              mime: item.file.type || '',
+              data: data
+            };
+          });
+        })).then(function (images) {
+          return api('/api/import-post', {
+            method: 'POST',
+            body: {
+              filename: selectedMd.name,
+              content: mdText,
+              draft: draftCb.checked,
+              images: images
+            }
+          });
+        }).then(function (res) {
+          closeModal();
+          state.current = res.file;
+          state.currentDraft = res.status === 'draft';
+          setDirty(false);
+          return reload().then(function () {
+            var msg = '已导入《' + (res.fm.title || res.file) + '》';
+            if (res.savedImages && res.savedImages.length) {
+              msg += '，导入图片 ' + res.savedImages.length + ' 张';
+            }
+            var miss = refs.length - (res.savedImages ? res.savedImages.length : 0);
+            if (miss > 0) msg += '（跳过缺失/无效 ' + miss + ' 张）';
+            toast(msg);
+          });
+        }).catch(function (err) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '开始导入';
+          toast('导入失败：' + err.message, true);
+        });
+      });
+    });
   }
 
   function createPost(draft) {
@@ -1243,18 +1564,49 @@
     });
   }
 
+  function renamePostTitle(post, titleInput, h2) {
+    var currentTitle = titleInput.value.trim() || post.fm.title || '';
+    uiPrompt(
+      '只修改文章标题（front-matter 的 title），不改变 .md 文件名和文章 URL。',
+      currentTitle,
+      { title: '修改标题', okText: '保存标题', required: true }
+    ).then(function (next) {
+      if (next === null) return;
+      next = String(next).trim();
+      if (!next || next === currentTitle) return;
+
+      /* 若当前有未保存的正文/元信息改动，只把 title 同步进表单与标题栏，不丢弃其它未保存改动 */
+      if (state.dirty) {
+        titleInput.value = next;
+        h2.textContent = next;
+        toast('已更新编辑框标题，记得点顶栏「保存」落盘');
+        return;
+      }
+
+      var nextFm = Object.assign({}, post.fm, { title: next });
+      return api(postApiPath(post), { method: 'PUT', body: { fm: nextFm, body: post.body } })
+        .then(function () {
+          return reload();
+        })
+        .then(function () {
+          toast('已将标题改为《' + next + '》');
+        })
+        .catch(function (err) { toast('改标题失败：' + err.message, true); });
+    });
+  }
+
   function renamePostFile(post) {
     var proceed = state.dirty
-      ? uiConfirm('有未保存的改动，重命名后它们会丢失。继续？', { title: '重命名确认', okText: '继续重命名', danger: true })
+      ? uiConfirm('有未保存的改动，改文件名后它们会丢失。继续？', { title: '改文件名确认', okText: '继续改名', danger: true })
       : Promise.resolve(true);
 
     proceed.then(function (ok) {
       if (!ok) return;
       var current = post.file.replace(/\.md$/i, '');
       return uiPrompt(
-        '新文件名（.md 可省略）。注意：文章 URL 由文件名决定，改名后旧链接会 404。',
+        '只修改 .md 文件名（.md 可省略），不影响标题 title。注意：未设置 slug 时文章 URL 由文件名决定，改名后旧链接会 404。',
         current,
-        { title: '重命名文件', okText: '重命名', required: true }
+        { title: '修改文件名', okText: '改文件名', required: true }
       ).then(function (next) {
         if (next === null) return;
         next = String(next).trim();
@@ -1268,7 +1620,7 @@
             return reload().then(function () { return data; });
           })
           .then(function (data) {
-            var msg = '已重命名为 ' + data.file;
+            var msg = '已将文件名改为 ' + data.file;
             msg += data.keptUrl
               ? '（front-matter 里有 slug，URL 没变）'
               : '，URL 已跟着变';
@@ -1278,7 +1630,7 @@
             }
             toast(msg);
           })
-          .catch(function (err) { toast('重命名失败：' + err.message, true); });
+          .catch(function (err) { toast('改文件名失败：' + err.message, true); });
       });
     });
   }

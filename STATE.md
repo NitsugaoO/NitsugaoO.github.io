@@ -129,7 +129,7 @@ updated: 2026-12-23 · code: `f54dd32`（最后一次改动站点代码/配置�
 | 项 | 位置 |
 |---|---|
 | 仓库 / 远端 | `~/blog` → `NitsugaoO/NitsugaoO.github.io`（**仓库名不能改**，否则发布路径变成子目录） |
-| 配色权威 | `~/Themes/themes/everforest/tokens.yaml`（本仓库只是应用方） |
+| 配色权威 | `~/Projects/everforest-themes/themes/everforest/tokens.yaml`（本仓库只是应用方） |
 | 自定义样式 | `source/css/everforest.css`（配色）、`source/css/custom.css`（非配色；5.5 节=首页骨架、十一节=图片组、十三节=正文字号） |
 | 网页字体 | `tools/build-fonts.py` → `source/fonts/JetBrainsMapleMono/`、`source/css/fonts.css` |
 | 壁纸 | `source/images/wallpaper-{dark,light}.webp` → `#web_bg`（开关在 `_config.butterfly.yml` 的 `background`，遮罩与亮色换图在 `everforest.css` 第十七节） |

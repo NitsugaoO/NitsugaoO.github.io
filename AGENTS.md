@@ -27,7 +27,7 @@ git log -1 --format=%h -- admin tools scripts source/css source/js source/exerci
 | 怎么写作、日常三条命令、数据文件字段 | [`README.md`](README.md)（给用户看的） |
 | 现在做到哪、未完成 | `STATE.md` |
 
-配色权威不在本仓库：`~/Themes/themes/everforest/tokens.yaml`（博客只是它的一个应用）。
+配色权威不在本仓库：`~/Projects/everforest-themes/themes/everforest/tokens.yaml`（博客只是它的一个应用）。
 
 ## 最容易出事的规则（违反会白干）
 

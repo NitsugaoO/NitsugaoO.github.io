@@ -34,10 +34,12 @@ function stripHtml(html) {
 }
 
 function postEntry(post) {
+  var locked = !!(post.password !== undefined && post.password !== null && String(post.password).trim() !== '');
   return {
     kind: post.type === 'note' ? 'note' : 'post',
     /* 置顶：front-matter 的 top: true 或 sticky > 0 */
     top: !!(post.top || post.sticky > 0),
+    locked: locked,
     title: post.title,
     url: '/' + post.path,
     date: post.date.format('YYYY-MM-DD'),
@@ -55,7 +57,7 @@ function postEntry(post) {
 
 hexo.extend.generator.register('library_and_feed', function (locals) {
   var published = locals.posts.filter(function (post) {
-    return post.published !== false;
+    return post.published !== false && !(post.hidden === true || post.hidden === 'true');
   });
 
   /* ---- library.json：只要文章 / 笔记 ---- */
@@ -64,12 +66,16 @@ hexo.extend.generator.register('library_and_feed', function (locals) {
     .map(function (post) {
       var entry = postEntry(post);
       entry.type = post.type || 'post';   // 文章库历史上用的是 type 字段
-      entry.text = stripHtml(post.content);   // 供文章库的「搜正文」使用
+      entry.text = entry.locked ? '' : stripHtml(post.content);   // 加密文章不输出正文供搜正文
       return entry;
     });
 
-  /* ---- feed.json：再加上说说 ---- */
-  var feed = published.map(postEntry);
+  /* ---- feed.json：首页时间流排除 hide_home，再加上说说 ---- */
+  var feed = published
+    .filter(function (post) {
+      return !(post.hide_home === true || post.hide_home === 'true');
+    })
+    .map(postEntry);
 
   (locals.data.shuoshuo || []).forEach(function (item) {
     /* ---- 说说完整渲染管线（对齐 themes/butterfly/scripts/helpers/page.js 的 shuoshuoFN）----

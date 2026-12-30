@@ -358,7 +358,7 @@ C:\Users\Agustin\blog\
 
 ### 1. `source/css/everforest.css` — 全站颜色
 
-文件开头有 `--ef-*` 色板变量，对齐 `C:\Users\Agustin\Themes\themes\everforest\tokens.yaml` 的角色名：
+文件开头有 `--ef-*` 色板变量，对齐 `C:\Users\Agustin\Projects\everforest-themes\themes\everforest\tokens.yaml` 的角色名：
 
 ```css
 html[data-theme='dark'] {

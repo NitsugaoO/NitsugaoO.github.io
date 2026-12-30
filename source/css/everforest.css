@@ -3,7 +3,7 @@
  * ----------------------------------------------------------------------------
  * 把 Butterfly 主题的全部配色替换为 Everforest (hard 档) 配色。
  *
- * 色值来源：C:\Users\Agustin\Themes\themes\everforest\tokens.yaml
+ * 色值来源：C:\Users\Agustin\Projects\everforest-themes\themes\everforest\tokens.yaml
  *          （即 sainnhe/everforest 的 hard 高对比档）
  *
  * 原理：Butterfly 5.x 把所有颜色收敛为 CSS 自定义属性（--global-bg 等），
@@ -1132,6 +1132,19 @@ html:root:not([data-theme='dark']) #web_bg {
   background-image: url('/images/wallpaper-light.webp') !important;
 }
 
+/* 移动端防抖动：地址栏收起/展开会改变 100%/100vh 高度，导致 cover 壁纸跟着
+   上下缩放跳动。改用 100lvh（大视口高度）+ 独立合成层，scroll 取代 local。 */
+html #web_bg {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  height: 100lvh;
+  background-attachment: scroll;
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+          backface-visibility: hidden;
+}
+
 /* 首帧就是最终背景，不要 4 秒淡入 */
 #web_bg.bg-animation {
   animation: none !important;
@@ -1149,4 +1162,35 @@ html:root:not([data-theme='dark']) #web_bg:before {
   height: 100%;
   background-color: rgba(255, 251, 239, .55);
   content: '';
+}
+
+
+/* ============================================================================
+ * 十八、行内标签（{% label text color %} → .hl-label）
+ * ----------------------------------------------------------------------------
+ * Butterfly 默认给 .hl-label 设 color: var(--btn-color)（即米白 --ef-fg），
+ * 压在浅绿/浅黄/浅蓝等亮色底上几乎看不清。
+ * 统一改为强调色底反色 --ef-fg-on-green（暗色深灰 #2d353b / 亮色米白 #fffbef）；
+ * .default（无色名）在暗色下底色是 --ef-bg3（深灰），保留米白正文色。
+ * ========================================================================= */
+
+html .container .hl-label {
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--ef-fg-on-green);
+}
+
+html .container .hl-label.default {
+  background-color: var(--ef-bg3);
+  color: var(--ef-fg);
+}
+
+html .container .hl-label.yellow {
+  background-color: var(--ef-yellow);
+  color: var(--ef-fg-on-green);
+}
+
+html .container .hl-label.aqua {
+  background-color: var(--ef-aqua);
+  color: var(--ef-fg-on-green);
 }

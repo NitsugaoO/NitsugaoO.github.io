@@ -431,6 +431,11 @@ const server = http.createServer(async function (req, res) {
       return sendJSON(res, 200, content.createPost(body.title, !!body.draft));
     }
 
+    if (pathname === '/api/import-post' && method === 'POST') {
+      const body = await readBody(req);
+      return sendJSON(res, 200, content.importPost(body));
+    }
+
     /* 草稿 → 已发布（移动到 _posts） */
     if (/^\/api\/posts\/[^/]+\/publish$/.test(pathname) && method === 'POST') {
       const file = pathname.slice('/api/posts/'.length, -'/publish'.length);
@@ -480,12 +485,19 @@ const server = http.createServer(async function (req, res) {
       if (!fs.existsSync(file)) throw new Error('文件不存在');
       const target = body.line ? file + ':' + body.line : file;
       const { spawn } = require('child_process');
-      const child = spawn('code', ['-g', target], {
-        shell: true,
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true
-      });
+      /* Windows 下 shell: true 会按空格拆分未加引号的路径；
+         外层若再套一层双引号会破坏 code.cmd 内部 %~dp0 展开。 */
+      const child = process.platform === 'win32'
+        ? spawn('cmd.exe', ['/d', '/s', '/c', 'code -g "' + target.replace(/"/g, '""') + '"'], {
+          windowsVerbatimArguments: true,
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true
+        })
+        : spawn('code', ['-g', target], {
+          detached: true,
+          stdio: 'ignore'
+        });
       child.unref();
       return sendJSON(res, 200, { ok: true, path: file });
     }

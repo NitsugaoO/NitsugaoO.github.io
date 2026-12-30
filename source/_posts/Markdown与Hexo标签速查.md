@@ -1,11 +1,12 @@
 ---
 title: Markdown 与 Hexo / Butterfly 标签速查
-date: 2026-10-23 22:30:00
+date: '2026-10-23 22:30:00'
 description: 写文章时会用到的 Markdown 基础语法、Butterfly 标签插件和 Hexo 内置标签，每种都带效果预览。
+categories: []
+tags: []
 type: note
-top_img: false
+hide_home: true
 ---
-
 写文章时的速查表。每种语法都先给写法、再给实际效果。示例里的 Hexo 标签用 raw 标签包住，避免这篇笔记自己被执行；「效果」部分是真实渲染。
 
 ## 一、Markdown 基础

@@ -278,7 +278,15 @@
         /* 主体（标题 + 简介）本身是链接 */
         var main = el('a', 'lib-item-main');
         main.href = post.url;
-        main.appendChild(el('div', 'lib-item-title', post.title || '（无标题）'));
+        var titleEl = el('div', 'lib-item-title');
+        if (post.locked) {
+          var lockIcon = el('i', 'fas fa-lock lib-lock-icon');
+          lockIcon.setAttribute('aria-hidden', 'true');
+          titleEl.appendChild(lockIcon);
+          titleEl.appendChild(document.createTextNode(' '));
+        }
+        titleEl.appendChild(document.createTextNode(post.title || '（无标题）'));
+        main.appendChild(titleEl);
         if (post.description) {
           main.appendChild(el('p', 'lib-item-desc', post.description));
         }

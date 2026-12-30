@@ -222,7 +222,13 @@
     var title = el('h3', 'feed-title');
     var link = document.createElement('a');
     link.href = item.url;
-    link.textContent = item.title || '（无标题）';
+    if (item.locked) {
+      var lockIcon = el('i', 'fas fa-lock feed-lock-icon');
+      lockIcon.setAttribute('aria-hidden', 'true');
+      link.appendChild(lockIcon);
+      link.appendChild(document.createTextNode(' '));
+    }
+    link.appendChild(document.createTextNode(item.title || '（无标题）'));
     title.appendChild(link);
     card.appendChild(title);
 

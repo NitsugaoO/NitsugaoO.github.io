@@ -570,6 +570,9 @@ main.is-posts-view {
 .mini-tag.pin { background: var(--green-soft); color: var(--green); }
 .mini-tag.note { background: var(--blue-soft); color: var(--blue); }
 .mini-tag.draft { background: var(--yellow-soft); color: var(--yellow); }
+.mini-tag.hidden { background: var(--bg2); color: var(--grey2); }
+.mini-tag.hide-home { background: var(--bg2); color: var(--blue); }
+.mini-tag.locked { background: var(--yellow-soft); color: var(--yellow); }
 .mini-tag.warn { background: var(--red-soft); color: var(--red); }
 
 .status-filter {
@@ -1833,4 +1836,51 @@ main.is-posts-view {
   .site-card { grid-template-columns: 1fr; }
   .site-fields { grid-template-columns: 1fr; }
   .site-actions { flex-direction: row; }
+}
+
+/* 导入 Markdown 弹窗 */
+.modal.import-md-modal {
+  width: min(560px, 100%);
+}
+.import-pick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.import-draft-check {
+  margin: 6px 0 12px;
+  font-size: 13px;
+}
+.import-summary {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg0);
+  font-size: 13px;
+  line-height: 1.6;
+  max-height: 220px;
+  overflow: auto;
+}
+.import-file-name {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.import-ok {
+  color: var(--green);
+}
+.import-warn {
+  color: var(--yellow);
+}
+.import-ref-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.import-ref-list .is-matched {
+  color: var(--green);
+}
+.import-ref-list .is-missing {
+  color: var(--red);
 }

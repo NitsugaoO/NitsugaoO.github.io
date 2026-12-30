@@ -38,7 +38,7 @@ function loadHighlightJs() {
 const hljs = loadHighlightJs();
 
 /* 自定义语言：不做任何着色，只为保住名字 */
-const CUSTOM_LANGS = ['flag'];
+const CUSTOM_LANGS = ['flag', 'in', 'out'];
 
 CUSTOM_LANGS.forEach(function (name) {
   hljs.registerLanguage(name, function () {

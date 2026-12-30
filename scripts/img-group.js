@@ -23,9 +23,7 @@
 
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
-const { thumbOf, classForCount, escapeAttr, toAbsolute } = require('./img-thumb.js');
+const { thumbOf, classForCount, escapeAttr, toAbsolute, readImageSize } = require('./img-thumb.js');
 
 /* 一整行只有一张 Markdown 图片：![](../images/x.jpg)、![说明](../images/x.jpg "top") */
 const IMG_LINE = /^[ \t]*!\[([^\]]*)\]\(\s*([^\s)]+)(?:\s+["']([^"']*)["'])?\s*\)[ \t]*$/;
@@ -68,75 +66,6 @@ const VALID_FOCUS = {
   left: 'left',
   right: 'right'
 };
-
-const sizeCache = new Map();
-
-function baseDir() {
-  return (typeof hexo !== 'undefined' && hexo.base_dir) || process.cwd();
-}
-
-/* 读取 JPEG / PNG / WebP / GIF 的真实像素宽高（纯 JS，零外部依赖，带 mtime 缓存） */
-function readImageSize(absSrc) {
-  const m = /^\/(images|img)\/(.+)$/.exec(String(absSrc || ''));
-  if (!m) return null;
-  const full = path.join(baseDir(), 'source', m[1], m[2]);
-  let stat;
-  try {
-    stat = fs.statSync(full);
-    if (!stat.isFile()) return null;
-  } catch (e) {
-    return null;
-  }
-  const cacheKey = full + ':' + stat.mtimeMs + ':' + stat.size;
-  if (sizeCache.has(cacheKey)) return sizeCache.get(cacheKey);
-
-  let size = null;
-  try {
-    const fd = fs.openSync(full, 'r');
-    const maxLen = Math.min(stat.size, 65536);
-    const buf = Buffer.alloc(maxLen);
-    fs.readSync(fd, buf, 0, maxLen, 0);
-    fs.closeSync(fd);
-
-    if (buf.length >= 24 && buf.readUInt32BE(0) === 0x89504E47) {
-      size = { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
-    } else if (buf.length >= 10 && buf.toString('ascii', 0, 3) === 'GIF') {
-      size = { w: buf.readUInt16LE(6), h: buf.readUInt16LE(8) };
-    } else if (buf.length >= 30 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
-      const chunk = buf.toString('ascii', 12, 16);
-      if (chunk === 'VP8X' && buf.length >= 30) {
-        size = { w: 1 + buf.readUIntLE(24, 3), h: 1 + buf.readUIntLE(27, 3) };
-      } else if (chunk === 'VP8 ' && buf.length >= 30) {
-        size = { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff };
-      } else if (chunk === 'VP8L' && buf.length >= 25) {
-        const b = buf.readUInt32LE(21);
-        size = { w: (b & 0x3fff) + 1, h: ((b >> 14) & 0x3fff) + 1 };
-      }
-    } else if (buf.length >= 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
-      let i = 2;
-      while (i + 9 < buf.length) {
-        if (buf[i] !== 0xFF) { i++; continue; }
-        const marker = buf[i + 1];
-        if (marker === 0xD8 || marker === 0xD9 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
-          i += 2;
-          continue;
-        }
-        const len = buf.readUInt16BE(i + 2);
-        if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
-          size = { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
-          break;
-        }
-        if (len < 2) break;
-        i += 2 + len;
-      }
-    }
-  } catch (e) {
-    size = null;
-  }
-
-  sizeCache.set(cacheKey, size);
-  return size;
-}
 
 function parseLayoutSpec(raw) {
   const spec = { preset: '', rows: null, ratio: '' };
@@ -201,15 +130,22 @@ function renderAnchor(img, opts) {
   if (opts && opts.ratio && opts.ratio !== 'auto') {
     styles.push('aspect-ratio:' + opts.ratio);
   }
+  /* 给 img-group 直接输出的 <img> 补 width/height 及 --img-w/--img-ar，
+     让单图组在 loading="lazy" 未解码前就能精确占住真实高度，避免刷新漂移 */
+  const dim = img.size;
+  if (dim && dim.w && dim.h) {
+    styles.push('--img-w:' + dim.w + 'px');
+    styles.push('--img-ar:' + (dim.w / dim.h).toFixed(6));
+  }
   const styleAttr = styles.length ? ' style="' + styles.join(';') + '"' : '';
   let linkStyle = '';
   if (opts && opts.justified) {
-    const dim = img.size;
     const ar = (dim && dim.w && dim.h) ? (dim.w / dim.h) : 1;
     linkStyle = ' style="flex:' + ar.toFixed(4) + ' 1 0%;aspect-ratio:' + ar.toFixed(4) + '"';
   }
+  const dimAttr = (dim && dim.w && dim.h) ? (' width="' + dim.w + '" height="' + dim.h + '"') : '';
   return '<a href="' + img.abs + '" data-fancybox="gallery"' + caption + linkStyle + '>'
-    + '<img loading="lazy" decoding="async" src="' + (img.thumb || img.abs) + '"' + alt + styleAttr + '>'
+    + '<img loading="lazy" decoding="async" src="' + (img.thumb || img.abs) + '"' + alt + dimAttr + styleAttr + '>'
     + '</a>';
 }
 

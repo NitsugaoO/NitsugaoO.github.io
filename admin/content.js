@@ -41,7 +41,8 @@ const MAX_IMAGE_BYTES = 17 * 1024 * 1024;
 /* front-matter 字段顺序（其余字段原样排在后面） */
 const FM_ORDER = [
   'title', 'date', 'description',
-  'categories', 'tags', 'katex', 'type', 'top', 'cover',
+  'categories', 'tags', 'katex', 'type', 'top', 'hidden', 'hide_home',
+  'password', 'password_hint', 'cover',
   'top_img', 'course', 'source'
 ];
 
@@ -784,6 +785,150 @@ function readAll() {
   };
 }
 
+/* ---- 导入 Markdown（含本地图片自动落盘与路径改写） -------------------- */
+
+function safeDecodeRef(ref) {
+  try {
+    return decodeURIComponent(ref);
+  } catch (e) {
+    return ref;
+  }
+}
+
+function normalizeImageRefKey(ref) {
+  return safeDecodeRef(String(ref || '').trim())
+    .split('#')[0]
+    .split('?')[0]
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .toLowerCase();
+}
+
+function isRemoteOrSiteImage(ref) {
+  const s = String(ref || '').trim();
+  if (!s) return true;
+  if (/^(https?:)?\/\//i.test(s)) return true;
+  if (/^data:/i.test(s)) return true;
+  if (/^\/(?:images|img)\//i.test(s)) return true;
+  return false;
+}
+
+function mimeFromName(name) {
+  const ext = path.extname(String(name || '')).toLowerCase();
+  const map = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.svg': 'image/svg+xml',
+    '.avif': 'image/avif',
+    '.bmp': 'image/bmp'
+  };
+  return map[ext] || '';
+}
+
+function importPost(payload) {
+  const filename = String((payload && payload.filename) || 'imported.md');
+  const rawContent = String((payload && payload.content) || '').replace(/\r\n/g, '\n');
+  const isDraft = !!(payload && payload.draft);
+  const uploaded = Array.isArray(payload && payload.images) ? payload.images : [];
+
+  if (!rawContent.trim()) throw new Error('Markdown 内容为空');
+
+  /* 1. 逐张保存图片，建立「原始引用 key → 站点路径」映射 */
+  const refToSitePath = new Map();
+  const savedImages = [];
+  const skippedImages = [];
+
+  uploaded.forEach(function (img) {
+    if (!img || !img.data) return;
+    const mime = String(img.mime || '').toLowerCase() || mimeFromName(img.name || img.ref);
+    if (!/^image\//.test(mime)) {
+      skippedImages.push(img.ref || img.name || '未知文件');
+      return;
+    }
+    const saved = saveImage(img.data, mime, 'images');
+    savedImages.push(saved.path);
+    const key = normalizeImageRefKey(img.ref || img.name);
+    if (key) refToSitePath.set(key, saved.path);
+  });
+
+  function resolveUploaded(rawRef) {
+    const clean = String(rawRef || '').trim();
+    if (isRemoteOrSiteImage(clean)) return '';
+    const key = normalizeImageRefKey(clean);
+    if (refToSitePath.has(key)) return refToSitePath.get(key);
+    return '';
+  }
+
+  /* 2. 解析 front-matter，缺失 title / date 时自动补齐 */
+  const parsed = matter(rawContent);
+  const fm = normalizeFrontMatter(parsed.data || {});
+  let body = String(parsed.content || '').replace(/^\n+/, '');
+
+  if (!fm.title) {
+    /* 优先用原文件名作标题（很多笔记正文第一节是「# 前言」/「# 概述」，
+       拿第一个 H1 当标题容易误伤）。 */
+    fm.title = path.basename(filename, path.extname(filename)).trim() || '未命名';
+  }
+  if (!fm.date) {
+    fm.date = formatLocal(new Date());
+  }
+
+  /* 3. 改写 front-matter 里的本地 cover（必须是绝对路径 /images/xxx） */
+  if (fm.cover && !isRemoteOrSiteImage(fm.cover)) {
+    const mapped = resolveUploaded(fm.cover);
+    if (mapped) fm.cover = mapped;
+  }
+
+  /* 4. 改写正文里的本地图片引用（Markdown 图片与 HTML <img>，统一写成 ../images/xxx） */
+  function toRelativePostImg(sitePath) {
+    return '..' + sitePath;
+  }
+
+  /* 保护围栏代码块，避免误改示例代码里的图片语法 */
+  const codeSlots = [];
+  body = body.replace(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g, function (match) {
+    codeSlots.push(match);
+    return '<!--IMPORT_CODE_' + (codeSlots.length - 1) + '-->';
+  });
+
+  body = body.replace(/!\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)([^)]*)\)/g, function (full, alt, target, tail) {
+    const unwrapped = target.charAt(0) === '<' && target.charAt(target.length - 1) === '>'
+      ? target.slice(1, -1)
+      : target;
+    const mapped = resolveUploaded(unwrapped);
+    if (!mapped) return full;
+    return '![' + alt + '](' + toRelativePostImg(mapped) + (tail || '') + ')';
+  });
+
+  body = body.replace(/<img\b([^>]*?)\bsrc=(["'])([^"']+)\2([^>]*)>/gi, function (full, pre, quote, src, post) {
+    const mapped = resolveUploaded(src);
+    if (!mapped) return full;
+    return '<img' + pre + 'src=' + quote + toRelativePostImg(mapped) + quote + post + '>';
+  });
+
+  body = body.replace(/<!--IMPORT_CODE_(\d+)-->/g, function (_, idx) {
+    return codeSlots[Number(idx)];
+  });
+
+  /* 5. 写入 _posts 或 _drafts */
+  const dir = postDir(isDraft);
+  fs.mkdirSync(dir, { recursive: true });
+  const baseName = slugify(path.basename(filename, path.extname(filename)) || fm.title);
+  const full = uniquePath(dir, baseName);
+  writeText(full, stringifyPost(fm, body));
+
+  return {
+    file: path.basename(full),
+    status: isDraft ? 'draft' : 'published',
+    fm: fm,
+    savedImages: savedImages,
+    skippedImages: skippedImages
+  };
+}
+
 module.exports = {
   ROOT,
   DATA_FILES,
@@ -792,6 +937,7 @@ module.exports = {
   savePost,
   postPath,
   createPost,
+  importPost,
   publishPost,
   deletePost,
   renamePost,

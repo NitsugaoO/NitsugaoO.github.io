@@ -42,6 +42,8 @@ const LAYOUTS = {
   grid4: 'ph-imgs--4'
 };
 
+const sizeCache = new Map();
+
 function baseDir() {
   return (typeof hexo !== 'undefined' && hexo.base_dir) || process.cwd();
 }
@@ -77,6 +79,93 @@ function escapeAttr(text) {
     .replace(/>/g, '&gt;');
 }
 
+/* 读取 JPEG / PNG / WebP / GIF 的真实像素宽高（纯 JS，零外部依赖，带 mtime 缓存） */
+function readImageSize(absSrc) {
+  const m = /^\/(images|img)\/(.+)$/.exec(String(absSrc || ''));
+  if (!m) return null;
+  const full = path.join(baseDir(), 'source', m[1], m[2]);
+  let stat;
+  try {
+    stat = fs.statSync(full);
+    if (!stat.isFile()) return null;
+  } catch (e) {
+    return null;
+  }
+  const cacheKey = full + ':' + stat.mtimeMs + ':' + stat.size;
+  if (sizeCache.has(cacheKey)) return sizeCache.get(cacheKey);
+
+  let size = null;
+  try {
+    const fd = fs.openSync(full, 'r');
+    const maxLen = Math.min(stat.size, 65536);
+    const buf = Buffer.alloc(maxLen);
+    fs.readSync(fd, buf, 0, maxLen, 0);
+    fs.closeSync(fd);
+
+    if (buf.length >= 24 && buf.readUInt32BE(0) === 0x89504E47) {
+      size = { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+    } else if (buf.length >= 10 && buf.toString('ascii', 0, 3) === 'GIF') {
+      size = { w: buf.readUInt16LE(6), h: buf.readUInt16LE(8) };
+    } else if (buf.length >= 30 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
+      const chunk = buf.toString('ascii', 12, 16);
+      if (chunk === 'VP8X' && buf.length >= 30) {
+        size = { w: 1 + buf.readUIntLE(24, 3), h: 1 + buf.readUIntLE(27, 3) };
+      } else if (chunk === 'VP8 ' && buf.length >= 30) {
+        size = { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff };
+      } else if (chunk === 'VP8L' && buf.length >= 25) {
+        const b = buf.readUInt32LE(21);
+        size = { w: (b & 0x3fff) + 1, h: ((b >> 14) & 0x3fff) + 1 };
+      }
+    } else if (buf.length >= 4 && buf[0] === 0xFF && buf[1] === 0xD8) {
+      let i = 2;
+      while (i + 9 < buf.length) {
+        if (buf[i] !== 0xFF) { i++; continue; }
+        const marker = buf[i + 1];
+        if (marker === 0xD8 || marker === 0xD9 || marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
+          i += 2;
+          continue;
+        }
+        const len = buf.readUInt16BE(i + 2);
+        if (marker >= 0xC0 && marker <= 0xCF && marker !== 0xC4 && marker !== 0xC8 && marker !== 0xCC) {
+          size = { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+          break;
+        }
+        if (len < 2) break;
+        i += 2 + len;
+      }
+    }
+  } catch (e) {
+    size = null;
+  }
+
+  sizeCache.set(cacheKey, size);
+  return size;
+}
+
+/* 给 <img> 补上 width / height 以及 CSS 变量 --img-w / --img-ar（若尚未显式声明），
+   让单图组在 loading="lazy" 未解码前也能准确占位，防止刷新位置漂移 */
+function appendImageDims(tag, absSrc) {
+  if (/\bwidth\s*=/i.test(tag) || /\bheight\s*=/i.test(tag)) return tag;
+  const dim = readImageSize(absSrc);
+  if (!dim || !dim.w || !dim.h) return tag;
+  const ar = (dim.w / dim.h).toFixed(6);
+  const dimVars = '--img-w:' + dim.w + 'px;--img-ar:' + ar;
+  let next = tag;
+  if (/\sstyle\s*=\s*(["'])([\s\S]*?)\1/i.test(next)) {
+    next = next.replace(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/i, function (m, q, val) {
+      const sep = val && !/;\s*$/.test(val) ? ';' : '';
+      return ' style=' + q + val + sep + dimVars + q;
+    });
+  } else {
+    next = next.replace(/\s*\/?>$/, function (end) {
+      return ' style="' + dimVars + '"' + end;
+    });
+  }
+  return next.replace(/\s*\/?>$/, function (end) {
+    return ' width="' + dim.w + '" height="' + dim.h + '"' + end;
+  });
+}
+
 /* 单个 <img> → 缩略图 src，再包一层灯箱链接（外层 a 的 href 是原图） */
 function rewriteImgTag(tag) {
   if (/no-lightbox/i.test(tag)) return tag;
@@ -94,6 +183,8 @@ function rewriteImgTag(tag) {
   } else if (abs !== srcMatch[3]) {
     next = next.replace(srcMatch[0], srcMatch[1] + srcMatch[2] + abs + srcMatch[2]);
   }
+
+  next = appendImageDims(next, thumb || abs);
 
   /* 原生懒加载：主题的 lazyload 是关的（_config.butterfly.yml:1029） */
   if (!/\bloading\s*=/i.test(next)) next = next.replace(/<img\b/i, '<img loading="lazy"');
@@ -113,7 +204,11 @@ function rewriteImgSrc(tag) {
   const abs = toAbsolute(srcMatch[3]);
   if (!abs) return tag;
   const thumb = thumbOf(abs) || abs;
-  return tag.replace(srcMatch[0], srcMatch[1] + srcMatch[2] + thumb + srcMatch[2]);
+  let next = tag.replace(srcMatch[0], srcMatch[1] + srcMatch[2] + thumb + srcMatch[2]);
+  next = appendImageDims(next, thumb);
+  if (!/\bloading\s*=/i.test(next)) next = next.replace(/<img\b/i, '<img loading="lazy"');
+  if (!/\bdecoding\s*=/i.test(next)) next = next.replace(/<img\b/i, '<img decoding="async"');
+  return next;
 }
 
 /* 一个 <p> 里除 img / br / a 外是否还有别的东西（文字、行内代码、链接文字…） */
@@ -180,6 +275,24 @@ function rewriteImages(html, opts) {
     return '<p' + (attrs || '') + ' class="ph-imgs ' + extra + '">' + rewritten + '</p>';
   });
 
+  /* 给正文所有非 <a>/<p> 漏网的 <img>（例如 <li> 里的图）也补上缩略图、宽高与懒加载 */
+  out = out.replace(/<img\b[^>]*>/gi, function (tag) {
+    if (/no-lightbox/i.test(tag)) return tag;
+    if (/\bwidth\s*=/i.test(tag) || /\bheight\s*=/i.test(tag)) return tag;
+    const srcMatch = /(\ssrc\s*=\s*)(["'])([^"']*)\2/i.exec(tag);
+    if (!srcMatch) return tag;
+    const abs = toAbsolute(srcMatch[3]);
+    if (!abs) return tag;
+    const thumb = thumbOf(abs) || abs;
+    let next = thumb !== srcMatch[3]
+      ? tag.replace(srcMatch[0], srcMatch[1] + srcMatch[2] + thumb + srcMatch[2])
+      : tag;
+    next = appendImageDims(next, thumb);
+    if (!/\bloading\s*=/i.test(next)) next = next.replace(/<img\b/i, '<img loading="lazy"');
+    if (!/\bdecoding\s*=/i.test(next)) next = next.replace(/<img\b/i, '<img decoding="async"');
+    return next;
+  });
+
   stashed.forEach(function (anchor, i) {
     out = out.replace('\u0001A' + i + '\u0001', anchor);
   });
@@ -196,4 +309,4 @@ if (typeof hexo !== 'undefined' && hexo.extend) {
   });
 }
 
-module.exports = { rewriteImages, thumbOf, rewriteImgTag, classForCount, escapeAttr, toAbsolute };
+module.exports = { rewriteImages, thumbOf, rewriteImgTag, classForCount, escapeAttr, toAbsolute, readImageSize };

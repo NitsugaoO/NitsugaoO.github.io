@@ -5,14 +5,18 @@
       link: https://github.com/sainnhe/everforest
       avatar: /img/everforest.png
       descr: 本站配色的源作者
-    - name: DeepSeek
-      link: https://deepseek.com/
-      avatar: /img/67e7d5ff4c.png
-      descr: 大！肥！鱼！
+    - name: 溜溜梅
+      link: https://www.liuliumei.com/
+      avatar: /img/dd916e507c.png
+      descr: 大肥鱼，哈基咪。
     - name: pi
       link: https://pi.dev/
       avatar: /img/0f43a92ac9.svg
       descr: 极简好自定义的 Agent
+    - name: cubk
+      link: https://cubk.cn/en
+      avatar: /images/ccdf4ca11a.png
+      descr: 拥有令人惊叹的文风。对本站影响巨大。（溜溜梅。）
 - class_name: 朋友
   class_desc: ''
   link_list:
