@@ -4652,4 +4652,16 @@ html .feed-body .ph-row--1 img[width][height] {
   margin: 0 auto;
 }
 
+/* ============================================================================
+ * 正文加粗增强：JetBrains Maple Mono 中文字形 400→700 差异偏柔，
+ * 统一显式使用 700 字重并微调亮度（暗色更亮暖米白 / 亮色更深墨青），
+ * 仅作用于正文与动态流容器，不影响标题和交互控件自身配色。
+ * ========================================================================= */
+html :where(#article-container, .shuoshuo-content, .feed-body, .song-note, .lyrics-note) strong,
+html :where(#article-container, .shuoshuo-content, .feed-body, .song-note, .lyrics-note) b {
+  font-weight: 700;
+  color: var(--ef-strong);
+}
+
+
 

@@ -45,6 +45,8 @@ html[data-theme='dark'] {
   --ef-blue:    #7fbbb3;
   --ef-purple:  #d699b6;
 
+  /* 正文加粗强调色：比正文更亮一档（配合 700 字重） */
+  --ef-strong:      #efe5cc;
   /* 亚克力卡片底：bg1 的半透明版，壁纸从卡片后透出（见第十七节）。
      alpha 别低于 .68 —— 正文 #d3c6aa 压在海浪高光上会糊。 */
   --ef-glass:       rgba(46, 56, 60, .72);
@@ -191,6 +193,8 @@ html:root:not([data-theme='dark']) {
   --ef-blue:    #3a94c5;
   --ef-purple:  #df69ba;
 
+  /* 正文加粗强调色：比正文更深一档（配合 700 字重） */
+  --ef-strong:      #333f44;
   /* 亚克力卡片底：bg1 (#f8f5e4) 的半透明版 */
   --ef-glass:       rgba(248, 245, 228, .74);
   --ef-fg-on-green: #fffbef;   /* 强调色底上的文字（亮色：米白，提升对比度） */
@@ -1012,6 +1016,19 @@ html .hide-inline > .hide-button:hover,
 html .hide-block > .hide-button:hover {
   background: var(--ef-green);
   color: var(--ef-fg-on-green);   /* fg_on_green */
+}
+
+/* hideInline 展开后允许再次点击内容复原（不修改 themes/butterfly/） */
+html .hide-inline > .hide-button.open + .hide-content {
+  cursor: pointer;
+  border-radius: 4px;
+  padding: 0 3px;
+  border-bottom: 1px dashed var(--ef-grey1);
+  transition: background-color .15s, border-color .15s;
+}
+html .hide-inline > .hide-button.open + .hide-content:hover {
+  background: var(--ef-bg2);
+  border-bottom-color: var(--ef-green);
 }
 
 

@@ -192,13 +192,23 @@
     var current = -1;
     var stopPlayer = null;   // 当前播放器的清理函数，切歌前必须先停
 
-    /* 参与随机播放的索引池（shuffle: false 的旧歌排除）；空时退回全歌单 */
+    /* 参与随机播放的索引池（shuffle: false 的旧歌排除）；空时退回全歌单。
+       写了感想（note 非空）的歌曲按 3 倍权重加入池子，提高被随机选中的概率。 */
+    var NOTE_SHUFFLE_WEIGHT = 3;
     var shufflePool = [];
+    var shuffleUniqueCount = 0;
     songs.forEach(function (item, index) {
-      if (item.shuffle !== false) shufflePool.push(index);
+      if (item.shuffle !== false) {
+        shuffleUniqueCount++;
+        var weight = (item.note && String(item.note).trim()) ? NOTE_SHUFFLE_WEIGHT : 1;
+        for (var w = 0; w < weight; w++) shufflePool.push(index);
+      }
     });
     if (!shufflePool.length) {
-      songs.forEach(function (_, index) { shufflePool.push(index); });
+      songs.forEach(function (_, index) {
+        shuffleUniqueCount++;
+        shufflePool.push(index);
+      });
     }
 
     function pickRandomIndex(exclude) {
@@ -246,7 +256,7 @@
 
       slot.appendChild(toggle);
 
-      if (shufflePool.length > 1) {
+      if (shuffleUniqueCount > 1) {
         var shuffleBtn = document.createElement('button');
         shuffleBtn.type = 'button';
         shuffleBtn.className = 'nav-lyrics-shuffle';
@@ -505,7 +515,7 @@
 
         /* 唱完一轮：能随机切歌就切下一首，否则单曲循环 */
         if (t >= duration) {
-          if (shufflePool.length > 1) {
+          if (shuffleUniqueCount > 1) {
             show(pickRandomIndex(current), false);
             return;
           }
@@ -700,7 +710,7 @@
         foot.appendChild(link);
 
         /* 换一首：只在「参与随机播放」的歌里挑（shuffle: false 的旧歌排除） */
-        if (shufflePool.length > 1) {
+        if (shuffleUniqueCount > 1) {
           var btn = document.createElement('button');
           btn.className = 'lyrics-shuffle';
           btn.type = 'button';
@@ -1772,6 +1782,34 @@
     });
   }
 
+  /* ---- 行内隐藏（hideInline）点击内容复原 ------------------------------ */
+  function initHideInlineToggle() {
+    var article = document.getElementById('article-container');
+    if (!article) return;
+
+    /* 补上无障碍提示 */
+    article.querySelectorAll('.hide-inline > .hide-content').forEach(function (el) {
+      if (!el.getAttribute('title')) el.setAttribute('title', '点击收起');
+    });
+
+    article.addEventListener('click', function (e) {
+      var content = e.target.closest('.hide-inline > .hide-content');
+      if (!content) return;
+      /* 点到内部链接时不拦截，正常跳转 */
+      if (e.target.closest('a')) return;
+      /* 用户在拖选文字复制时不收起 */
+      var sel = window.getSelection && window.getSelection();
+      if (sel && String(sel).length > 0) return;
+
+      var wrap = content.parentElement;
+      if (!wrap) return;
+      var btn = wrap.querySelector('.hide-button');
+      if (btn && btn.classList.contains('open')) {
+        btn.classList.remove('open');
+      }
+    });
+  }
+
   /* ---- 入口 ------------------------------------------------------------- */
   function init() {
     linkAuthorName();
@@ -1786,6 +1824,7 @@
     initGoUpVisibility();
     initPostLock();
     initSmoothScrollAndAnchor();
+    initHideInlineToggle();
     whenReady('#aside-content', placeLyricsCard);
     preloadOppositeWallpaper();
   }

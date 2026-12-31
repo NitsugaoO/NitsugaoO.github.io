@@ -20,7 +20,7 @@
 
   "assets": {
     // Hexo 的输出目录
-    "directory": "./public"
+    "directory": "./public",
     // 启用 public/404.html 作为 Cloudflare Static Assets 的 404 页面
     "not_found_handling": "404-page"
   }

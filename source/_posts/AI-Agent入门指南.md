@@ -1,11 +1,13 @@
 ---
 title: 面向中国大学生的 AI Agent 入门指南：选择与配置
-date: 2026-12-30 11:00:00
+date: '2026-12-30 11:00:00'
+description: |-
+  本文纯粹由 Gemini Helium 撰写，没有任何人工成分。（除了这句话）
+  本文旨在为计算机基础尚处于起步阶段的同学，提供一套基于 WorkBuddy + DeepSeek 的高性价比 AI Agent 生产力环境搭建方案。
 categories: [科普]
 tags: [AI, Agent, 教程]
-description: 本文旨在为计算机基础尚处于起步阶段的同学，提供一套基于 WorkBuddy + DeepSeek 的高性价比 AI Agent 生产力环境搭建方案。
+hide_home: true
 ---
-
 在我的前一篇文章 [《机考第三次 题解》](/机考第三次-题解/) 中，我简要提到了在电脑上安装一个 AI Agent 的重要性。如果你在面对那些令人抓狂的编译错误、环境配置问题，或者是复杂算法题时感到无助，那么，**Agent 可能就是你编程生涯的转折点。**
 
 ## 什么是 AI Agent？
