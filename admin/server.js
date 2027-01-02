@@ -51,23 +51,36 @@ function sendText(res, code, text, type) {
 
 function readBody(req) {
   return new Promise(function (resolve, reject) {
-    let raw = '';
+    /* 按原始 Buffer 分片拼接，全部收完再一次性按 UTF-8 解码。
+       原来用 raw += chunk 会让 Node 对每个分片单独做 toString('utf8')，
+       跨 16 KB 分片边界的多字节中文会被拆成 U+FFFD（）。 */
+    const chunks = [];
+    let total = 0;
+    let aborted = false;
     req.on('data', function (chunk) {
-      raw += chunk;
-      if (raw.length > MAX_BODY_CHARS) {
+      if (aborted) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > MAX_BODY_CHARS) {
+        aborted = true;
         reject(new Error('请求体太大（上限 24 MB，约合 17 MB 的文件）'));
         req.destroy();
+        return;
       }
+      chunks.push(buf);
     });
     req.on('end', function () {
-      if (!raw) return resolve({});
+      if (aborted) return;
+      if (total === 0) return resolve({});
       try {
-        resolve(JSON.parse(raw));
+        resolve(JSON.parse(Buffer.concat(chunks, total).toString('utf8')));
       } catch (e) {
         reject(new Error('JSON 解析失败'));
       }
     });
-    req.on('error', reject);
+    req.on('error', function (err) {
+      if (!aborted) reject(err);
+    });
   });
 }
 
