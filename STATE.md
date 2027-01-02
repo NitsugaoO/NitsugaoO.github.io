@@ -1,6 +1,6 @@
 # 博客状态
 
-updated: 2026-12-23 · code: `f54dd32`（最后一次改动站点代码/配置的提交；工作区另有 6 个未提交改动：管理页预览分屏/全屏修正 + 页脚 `呜云` Logo）
+updated: 2027-01-02 · code: `e373ede`（最后一次改动站点代码/配置的提交；工作区干净）
 > 判据：`git log -1 --format=%h -- admin tools scripts source/css source/js source/exercise source/ankicards source/wangan-cards _config.yml _config.butterfly.yml`
 > （不含整个 `source`：只改文章/说说/图片的内容提交不算代码变动，早期判据会误报。
 > `source/exercise` 在判据里，是因为它的 `data.js` 会随题库重新构建而变。）
@@ -40,13 +40,26 @@ updated: 2026-12-23 · code: `f54dd32`（最后一次改动站点代码/配置�
   顶栏区分 未保存 / 已保存未发布 / 已同步，可发布）。单张图片上限 **17 MB** ——
   `server.js` 的 `MAX_BODY_CHARS`（24 MB 字符 ≈ 17 MB 文件）与 `content.js` 的 `MAX_IMAGE_BYTES`
   **必须一起改**，只改一边不生效
+- 最近完成（2027-01-02，`c841cd9` / `525a13b` / `e373ede`）：**修复管理页保存 UTF-8 乱码 + 自制友链卡片 + 作者卡整合网站信息 + 接入 Cloudflare Web Analytics**
+  - **管理页 UTF-8 分片解码修复**（`c841cd9`）：`admin/server.js` 的 `readBody()` 改为按原始 `Buffer` 分片拼接后一次性 `utf8` 解码（原 `raw += chunk` 在 16 KB 边界劈裂 3 字节中文产生 `U+FFFD`）；
+    还原 `TSCTF2026-WriteUp.md` 与 `机考第三次 题解.md` 共 3 处历史乱码（并重启了 `pnpm admin` 与 `pnpm server`）
+  - **自制友链档案卡片**（`525a13b`，`source/css/custom.css` + `source/js/custom.js`）：覆写主题样式为两列等高 Grid（`≤640px` 单列），
+    亚克力细边框圆角 `10px`、`56×56` 头像 hover 微放大、标题放开 2 行、自动提取域名与右上角 `↗` 图标、介绍文字不限行数完整换行（← 原两列仍单行截断 `90px` 限高，已被自制档案卡片取代，2027-01-02）
+  - **作者卡整合网站信息**（`525a13b`）：全站隐藏独立的 `#aside-content .card-webinfo`（`_config.butterfly.yml` 保持开启供数据搬移，不蒜子 `id` 唯一）；
+    非文章页作者卡三格改为 `文章（→ /library/） | 字数 | 浏览 PV` + 底行 `访客 UV · 更新 <相对时间>`（手机侧滑栏镜像三格）；
+    文章页作者卡隐藏统计格与底行，只留头像 + 名字 + 座右铭（顶部 `#post-info` 已有本文统计）（← 原「文章·标签·分类」三格全部跳转 `/library/`，已被取代，2027-01-02）
+  - **接入 Cloudflare Web Analytics**（`e373ede`，`_config.butterfly.yml` `inject.bottom`）：免 Cookie 统计，后台看真实报表；
+    原计划自建 Umami（Neon + Vercel/Render），因短信/绑卡风控放弃；不蒜子暂留作者卡作装饰（参考性极低，本地/双域名会串号且不滤爬虫）
+- 最近完成（12-31，`49bd92b` / `5146d58` / `1242724` / `563823e`）：
+  - 页脚 `呜云` Logo 与管理页分屏/全屏预览修正已提交（`49bd92b`）
+  - 发布《机考第三次 题解》《AI Agent 入门指南》，新增渲染修复与交互演示脚本（`hide-inline-fix.js`、`label-inline-fix.js`、`mermaid-fix.js`、`post-visibility.js` 及 `pascal-grid.js`、`getpath-demo.js`、`matrix-demo.js`、`merge2048-demo.js`），修复锚点跳转/快滑/刷新定位/目录抖动与图片占位；更新友链与重建字体子集
 - 最近完成（12-22~23，`16c7a2f` / `f54dd32` + 工作区未提交 6 文件）：**管理页全面翻新 + 主站体检优化 + Logo / 自由排图器 / 目录序号开关**
   - **管理页 UI 翻新**（`admin/`）：接入主站 `JetBrains Maple Mono`（`/fonts.css` + `.woff2` 缓存 `max-age=86400` + preload）
     与 Everforest hard 暗/亮双主题；顶栏收敛为视图徽章 +「站点 ▾」下拉（含 `/ankicards/`、`/exercise/`）；
     文章左列表 sticky 独立滚动、右侧整页自然滚动 + 元信息默认折叠 + 工具条（插图/链接/代码块/分屏预览/全屏预览）；
     歌曲紧凑行按需展开、图片等高卡片 + 引用折叠 + 大图预览、友链两行卡片支持上下调序；
     全部 `prompt/confirm` 换成自定义 `.modal`；修复 `currentPostUrl()` 未匹配 `currentDraft` 与「生成站点」文案不一致；
-    工作区待提交：修复全屏预览高度被普通态覆盖、分屏改 `grid` 严格 50/50（`admin/public/{app.js,style.css}`）
+    工作区待提交：修复全屏预览高度被普通态覆盖、分屏改 `grid` 严格 50/50（`admin/public/{app.js,style.css}` ← 已于 `49bd92b` 提交）
   - **主站体验与性能**：
     - 亮色模式 `--ef-bg3` 加深 `#edeada` → `#d6d0b8`，新增 `--ef-fg-on-green`（暗 `#2d353b` / 亮 `#fffbef`）
       替代 14 处硬编码 `#2d353b`；补充 `prefers-reduced-motion`；清理 `songs.js` 死函数与 `everforest.css` 重复节号
@@ -61,8 +74,8 @@ updated: 2026-12-23 · code: `f54dd32`（最后一次改动站点代码/配置�
     - **轻巧版自由排图器**：`scripts/img-group.js` 新增 `rows:` / `ratio:auto`（纯 JS 读图宽高）/ 焦点 `object-position` DSL，
       管理页说说与文章编辑器新增拖拽排图器弹窗
     - **艺术字 Logo**：顶栏改用 `source/img/logo-{dark,light}.svg`（精简横幅 `呜云の博客`，固定 `60px` 高度防滚动错位，
-      `nav.display_title: false`）；页脚待提交切换为两字紧凑版 `呜云`（`source/img/logo-full-{dark,light}.svg`，
-      来自 `呜云.svg`，100px 高，居中置于版权上方）
+      `nav.display_title: false`）；页脚切换为两字紧凑版 `呜云`（`source/img/logo-full-{dark,light}.svg`，
+      来自 `呜云.svg`，100px 高，居中置于版权上方；已于 `49bd92b` 提交）
 - 最近完成（12-15，`1a8f9e4`）：**通用记忆卡 `/ankicards/`（Anki 导入/导出 + Everforest 双主题 + 公开卡组分享）**
   - 由原 `/wangan-cards/` 单文件升级为多卡组通用静态应用 `source/ankicards/`（Everforest hard 暗/亮双主题；暂不入顶栏菜单），
     `/wangan-cards/` 保留为兼容跳转页（携带 `?sync=` 参数自动跳往 `/ankicards/?deck=wangan`）
@@ -114,7 +127,7 @@ updated: 2026-12-23 · code: `f54dd32`（最后一次改动站点代码/配置�
 - 最近完成（10-31，`bb0e888`）：作者卡 / 手机侧滑栏的「文章·标签·分类」三格 → `/library/`
   （`custom.js` 的 `linkSiteDataToLibrary()`，两处 DOM 都要覆盖）；公告换行改由
   `custom.css` 的 `white-space: pre-wrap` 保住（`home.js` 用 textContent，不吃 `\n`）；
-  favicon 换 `source/img/favicon-cloud.ico`；启用不蒜子（`busuanzi` 三开关 = true）
+  favicon 换 `source/img/favicon-cloud.ico`；启用不蒜子（`busuanzi` 三开关 = true ← 统计格与独立 `card-webinfo` 已被 `525a13b` 整合进作者卡，真实流量统计由 `e373ede` 接入 Cloudflare Web Analytics，2027-01-02）
 - 最近完成（10-30，`08a0bba`）：首屏提速（灯箱换本地文件 + 站点脚本 `defer` +
   `/feed.json`/`/site.json` 在 `<head>` 预取 `window.__homeData` + `home-pending` 期间画骨架；
   三栏出现 462→221ms）+ 正文字号 14→16px
