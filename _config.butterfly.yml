@@ -1142,6 +1142,8 @@ inject:
     - <script src="/js/matrix-demo.js" defer></script>
     # 仅在含 [data-merge2048-demo] 的文章中生效（T4 类 2048 合并演示）
     - <script src="/js/merge2048-demo.js" defer></script>
+    # Cloudflare Web Analytics（免 Cookie 流量统计，仅在后台看真实报表）
+    - '<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon=''{"token": "9a1a3f92f9d84591859e77fcc42bfac6"}''></script>'
 
 # CDN Settings
 # Don't modify the following settings unless you know how they work
