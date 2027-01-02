@@ -852,11 +852,7 @@
       return;
     }
 
-    var sitePromise = (window.__homeData && typeof window.__homeData.then === 'function')
-      ? window.__homeData.then(function (result) { return result && result[1]; })
-      : window.fetch('/site.json').then(function (res) { return res.ok ? res.json() : null; });
-
-    sitePromise
+    getSiteDataPromise()
       .then(function (data) {
         if (data && data.lyrics && data.lyrics.length) startLyricsCard(data.lyrics);
       })
@@ -905,18 +901,235 @@
     }
   }
 
-  /* ---- 7. 作者卡的三格统计 → 文章库 ------------------------------------- */
-  /* 主题把「文章 / 标签 / 分类」分别指向 /archives/、/tags/、/categories/。
-     分类树、标签筛选、搜正文现在都由文章库承载，所以整组改指向 /library/。
-     数字不用动：仍是主题服务端渲染的 site.posts / site.tags / site.categories。
+  /* ---- 7. 作者卡统计改造 + 友链增强 ------------------------------------- */
+  /* 统一口径：
+       非文章页（有 .card-webinfo）：
+         三格：文章（→ /library/）| 字数（纯展示）| 浏览 PV（搬移唯一 #busuanzi_value_site_pv）
+         底行：访客 UV（搬移唯一 #busuanzi_value_site_uv）· 更新 <相对时间>
+       文章页（无 .card-webinfo）：
+         右侧作者卡隐藏统计格与底行，只留头像 + 名字 + 座右铭（顶部 #post-info 已有本文数据）；
+         手机侧滑栏仍把原「文章/标签/分类」三格链接统一改指 /library/。
+       手机侧滑栏 #sidebar-menus .site-data：
+         非文章页镜像 文章 | 字数 | 浏览，绝不创建重复 id。 */
+  function formatRelativeDate(isoStr) {
+    if (!isoStr) return '';
+    if (window.btf && typeof window.btf.diffDate === 'function') {
+      return window.btf.diffDate(isoStr, true);
+    }
+    var ms = Date.now() - Date.parse(isoStr);
+    if (!isFinite(ms) || ms < 0) return '';
+    var days = Math.floor(ms / 86400000);
+    if (days >= 365) return Math.floor(days / 365) + ' 年前';
+    if (days >= 30) return Math.floor(days / 30) + ' 个月前';
+    if (days >= 1) return days + ' 天前';
+    var hours = Math.floor(ms / 3600000);
+    if (hours >= 1) return hours + ' 小时前';
+    return '刚刚';
+  }
 
-     ⚠️ 同样的三格出现两处，选择器都要覆盖：
-       宽屏：  #aside-content .card-info .site-data（card_author.pug）
-       移动端：#sidebar-menus .site-data（sidebar.pug 侧滑栏） */
+  function makeStatCell(label, valueContent, href, title) {
+    var cell = document.createElement(href ? 'a' : 'div');
+    if (href) cell.href = href;
+    else cell.className = 'site-data-static';
+    if (title) cell.title = title;
+
+    var head = document.createElement('div');
+    head.className = 'headline';
+    head.textContent = label;
+
+    var num = document.createElement('div');
+    num.className = 'length-num';
+    if (typeof valueContent === 'string') {
+      num.textContent = valueContent;
+    } else if (valueContent) {
+      num.appendChild(valueContent);
+    }
+
+    cell.appendChild(head);
+    cell.appendChild(num);
+    return { cell: cell, num: num };
+  }
+
+  function mirrorTextFrom(srcEl, targetEl, fallback) {
+    if (!srcEl || !targetEl) return;
+    function sync() {
+      var txt = (srcEl.textContent || '').trim();
+      targetEl.textContent = txt || fallback || '-';
+    }
+    sync();
+    if (window.MutationObserver) {
+      new window.MutationObserver(sync).observe(srcEl, {
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
+    }
+  }
+
+  function upgradeSidebarStats(items, thirdSrcEl) {
+    var sideData = document.querySelector('#sidebar-menus .site-data');
+    if (!sideData || sideData.dataset.upgraded === '1') return;
+    sideData.dataset.upgraded = '1';
+
+    sideData.innerHTML = '';
+    items.forEach(function (it) {
+      var c = makeStatCell(it.label, it.value, it.href || null, it.title || '');
+      sideData.appendChild(c.cell);
+      if (it.mirror && thirdSrcEl) mirrorTextFrom(thirdSrcEl, c.num, '-');
+    });
+  }
+
+  function appendAuthorMeta(cardInfo, uvNode, lastPushDate) {
+    if (!cardInfo || cardInfo.querySelector('.author-site-meta')) return;
+    var parts = [];
+    if (uvNode) {
+      var uvItem = document.createElement('span');
+      uvItem.className = 'meta-item';
+      uvItem.appendChild(document.createTextNode('访客 '));
+      uvNode.classList.add('meta-val');
+      uvItem.appendChild(uvNode);
+      parts.push(uvItem);
+    }
+    var rel = formatRelativeDate(lastPushDate);
+    if (rel) {
+      var updItem = document.createElement('span');
+      updItem.className = 'meta-item';
+      updItem.title = '最后更新于 ' + lastPushDate;
+      updItem.appendChild(document.createTextNode('更新 '));
+      var updVal = document.createElement('span');
+      updVal.className = 'meta-val';
+      updVal.textContent = rel;
+      updItem.appendChild(updVal);
+      parts.push(updItem);
+    }
+    if (!parts.length) return;
+
+    var meta = document.createElement('div');
+    meta.className = 'author-site-meta';
+    parts.forEach(function (part, idx) {
+      if (idx > 0) {
+        var sep = document.createElement('span');
+        sep.className = 'meta-sep';
+        sep.textContent = '·';
+        meta.appendChild(sep);
+      }
+      meta.appendChild(part);
+    });
+    cardInfo.appendChild(meta);
+  }
+
+  function getSiteDataPromise() {
+    if (window.__homeData && typeof window.__homeData.then === 'function') {
+      return window.__homeData.then(function (result) { return result && result[1]; });
+    }
+    return window.fetch('/site.json').then(function (res) { return res.ok ? res.json() : null; });
+  }
+
   function linkSiteDataToLibrary() {
-    var links = document.querySelectorAll('#aside-content .site-data a, #sidebar-menus .site-data a');
-    for (var i = 0; i < links.length; i++) {
-      links[i].href = '/library/';
+    var cardInfo = document.querySelector('#aside-content .card-info, .home-side .card-info');
+    var siteData = cardInfo && cardInfo.querySelector('.site-data');
+    if (!siteData) {
+      /* 兜底：若页面只有移动端侧栏 */
+      var links = document.querySelectorAll('#sidebar-menus .site-data a');
+      for (var i = 0; i < links.length; i++) links[i].href = '/library/';
+      return;
+    }
+    if (siteData.dataset.upgraded === '1') return;
+    siteData.dataset.upgraded = '1';
+
+    var firstNum = siteData.querySelector('.length-num');
+    var postCount = firstNum ? firstNum.textContent.trim() : '-';
+    var webinfo = document.querySelector('#aside-content .card-webinfo');
+    var isPostPage = !!document.getElementById('post-info');
+
+    if (webinfo) {
+      /* 非文章页：直接从隐藏的 .card-webinfo 读取字数与更新时间，搬移唯一的不蒜子节点 */
+      var wordsText = '-';
+      var items = webinfo.querySelectorAll('.webinfo-item');
+      for (var k = 0; k < items.length; k++) {
+        var nameEl = items[k].querySelector('.item-name');
+        var countEl = items[k].querySelector('.item-count');
+        if (nameEl && countEl && nameEl.textContent.indexOf('字数') !== -1) {
+          wordsText = countEl.textContent.trim();
+        }
+      }
+      var pvEl = webinfo.querySelector('#busuanzi_value_site_pv');
+      var uvEl = webinfo.querySelector('#busuanzi_value_site_uv');
+      var pushEl = webinfo.querySelector('#last-push-date');
+      var lastPushDate = pushEl ? pushEl.getAttribute('data-lastPushDate') : '';
+
+      var pvSpan = null;
+      if (pvEl) {
+        pvSpan = document.createElement('span');
+        pvSpan.id = pvEl.id;
+        pvSpan.innerHTML = pvEl.innerHTML;
+        pvEl.removeAttribute('id');
+      }
+      var uvSpan = null;
+      if (uvEl) {
+        uvSpan = document.createElement('span');
+        uvSpan.id = uvEl.id;
+        uvSpan.innerHTML = uvEl.innerHTML;
+        uvEl.removeAttribute('id');
+      }
+
+      siteData.innerHTML = '';
+      var c1 = makeStatCell('文章', postCount, '/library/', '浏览全部文章');
+      var c2 = makeStatCell('字数', wordsText, null, '本站总字数');
+      var c3 = makeStatCell('浏览', pvSpan || '-', null, '本站总浏览量');
+      siteData.appendChild(c1.cell);
+      siteData.appendChild(c2.cell);
+      siteData.appendChild(c3.cell);
+
+      appendAuthorMeta(cardInfo, uvSpan, lastPushDate);
+      upgradeSidebarStats([
+        { label: '文章', value: postCount, href: '/library/', title: '浏览全部文章' },
+        { label: '字数', value: wordsText, title: '本站总字数' },
+        { label: '浏览', value: '-', title: '本站总浏览量', mirror: true }
+      ], pvSpan);
+    } else if (isPostPage) {
+      /* 文章详情页：作者卡只留头像 + 名字 + 座右铭（统计格已由 CSS 隐藏） */
+      siteData.style.display = 'none';
+      var sideLinks = document.querySelectorAll('#sidebar-menus .site-data a');
+      for (var s = 0; s < sideLinks.length; s++) sideLinks[s].href = '/library/';
+    } else {
+      var fallbackLinks = document.querySelectorAll('#aside-content .site-data a, .home-side .site-data a, #sidebar-menus .site-data a');
+      for (var j = 0; j < fallbackLinks.length; j++) {
+        fallbackLinks[j].href = '/library/';
+      }
+    }
+  }
+
+  /* ---- 7.1 自制友链卡片增强：提取干净域名 + 右上角 ↗ 图标 ------------- */
+  function enhanceFriendLinks() {
+    var anchors = document.querySelectorAll('#page .flink .flink-list > .flink-list-item > a');
+    if (!anchors.length) return;
+    for (var i = 0; i < anchors.length; i++) {
+      var a = anchors[i];
+      if (a.dataset.enhanced === '1') continue;
+      a.dataset.enhanced = '1';
+
+      var host = '';
+      try {
+        var u = new window.URL(a.getAttribute('href') || '', window.location.origin);
+        host = u.hostname.replace(/^www\./, '');
+      } catch (e) {
+        host = '';
+      }
+
+      if (host) {
+        var hostEl = document.createElement('div');
+        hostEl.className = 'flink-item-host';
+        hostEl.textContent = host;
+        a.appendChild(hostEl);
+        a.classList.add('has-host');
+      }
+
+      var arrow = document.createElement('span');
+      arrow.className = 'flink-item-arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '↗';
+      a.appendChild(arrow);
     }
   }
 
@@ -1815,9 +2028,10 @@
     linkAuthorName();
     initMotto();
     addFooterMascot();
-    initLyricsCard();
     linkMetaToLibrary();
     linkSiteDataToLibrary();
+    enhanceFriendLinks();
+    initLyricsCard();
     initNavLogo();
     initTocNumberToggle();
     initThemeTriState();
